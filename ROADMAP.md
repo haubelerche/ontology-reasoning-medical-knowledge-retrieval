@@ -16,7 +16,7 @@
   - [Giai đoạn 2: Xây nền tảng xác định khái niệm và ánh xạ bằng luật](#giai-đoạn-2-xây-nền-tảng-xác-định-khái-niệm-và-ánh-xạ-bằng-luật)
   - [Giai đoạn 3: Tạo bộ kiểm thử khó và cải thiện theo lỗi thật](#giai-đoạn-3-tạo-bộ-kiểm-thử-khó-và-cải-thiện-theo-lỗi-thật)
   - [Giai đoạn 4: Bổ sung học máy và truy hồi nâng cao](#giai-đoạn-4-bổ-sung-học-máy-và-truy-hồi-nâng-cao)
-  - [Giai đoạn 5: Làm cứng bản nộp cuối](#giai-đoạn-5-làm-cứng-bản-nộp-cuối)
+  - [Giai đoạn 5: Hoàn thiện bản nộp cuối](#giai-đoạn-5-hoàn-thiện-bản-nộp-cuối)
 - [6. Cấu trúc thư mục khuyến nghị](#6-cấu-trúc-thư-mục-khuyến-nghị)
 - [7. Danh mục công việc chi tiết](#7-danh-mục-công-việc-chi-tiết)
   - [7.1. Chốt phạm vi và contract đầu ra](#71-chốt-phạm-vi-và-contract-đầu-ra)
@@ -39,13 +39,13 @@
   - [7.12. Điều phối luồng xử lý hoàn chỉnh](#712-điều-phối-luồng-xử-lý-hoàn-chỉnh)
   - [7.13. Bộ kiểm thử khó và đánh giá nội bộ](#713-bộ-kiểm-thử-khó-và-đánh-giá-nội-bộ)
   - [7.14. Bản nộp nền tảng đầu tiên](#714-bản-nộp-nền-tảng-đầu-tiên)
-  - [7.15. Rà soát thủ công và làm cứng trên 100 bản ghi](#715-rà-soát-thủ-công-và-làm-cứng-trên-100-bản-ghi)
+  - [7.15. Rà soát thủ công và hoàn thiện trên 100 bản ghi](#715-rà-soát-thủ-công-và-hoàn-thiện-trên-100-bản-ghi)
   - [7.16. Mô hình học máy cho nhận diện khái niệm và ngữ cảnh](#716-mô-hình-học-máy-cho-nhận-diện-khái-niệm-và-ngữ-cảnh)
   - [7.17. Truy hồi theo vector, xếp hạng lại và kiểm chứng bằng mô hình ngôn ngữ lớn](#717-truy-hồi-theo-vector-xếp-hạng-lại-và-kiểm-chứng-bằng-mô-hình-ngôn-ngữ-lớn)
   - [7.18. Kiểm thử](#718-kiểm-thử)
   - [7.19. Tài liệu cho nhóm phát triển](#719-tài-liệu-cho-nhóm-phát-triển)
   - [7.20. Tái lập kết quả và vận hành nhẹ](#720-tái-lập-kết-quả-và-vận-hành-nhẹ)
-  - [7.21. Làm cứng bản nộp cuối](#721-làm-cứng-bản-nộp-cuối)
+  - [7.21. Hoàn thiện bản nộp cuối](#721-hoàn-thiện-bản-nộp-cuối)
 - [8. Đường triển khai ngắn nhất để có bản nộp hợp lệ](#8-đường-triển-khai-ngắn-nhất-để-có-bản-nộp-hợp-lệ)
 - [9. Tiêu chí hoàn thành toàn dự án](#9-tiêu-chí-hoàn-thành-toàn-dự-án)
 - [10. Rủi ro chính và cách kiểm soát](#10-rủi-ro-chính-và-cách-kiểm-soát)
@@ -252,7 +252,7 @@ Mô-đun học máy chỉ được giữ lại nếu cải thiện kết quả t
 Nếu không cải thiện, tắt bằng cấu hình.
 ```
 
-### Giai đoạn 5: Làm cứng bản nộp cuối
+### Giai đoạn 5: Hoàn thiện bản nộp cuối
 
 Mục tiêu: bảo đảm bản nộp sạch, đúng cấu trúc và tái tạo được.
 
@@ -588,7 +588,7 @@ Lớp suy luận bản thể học không nhất thiết xuất thêm trường 
 | 13.7 | Đóng gói bản nộp | P3 | Tệp nén bản nộp | Đúng cấu trúc ban tổ chức yêu cầu. |
 | 13.8 | Tạo tệp mô tả bản nộp | P3 | `manifest.json` | Ghi cấu hình, phiên bản và thống kê chạy. |
 
-### 7.15. Rà soát thủ công và làm cứng trên 100 bản ghi
+### 7.15. Rà soát thủ công và hoàn thiện trên 100 bản ghi
 
 | Mã việc | Công việc | Ưu tiên | Sản phẩm bàn giao | Tiêu chí nghiệm thu |
 |---|---:|---:|---|---|
@@ -689,7 +689,7 @@ Chỉ thực hiện sau khi bản nền tảng bằng luật đã chạy ổn đ
 | 19.6 | Tạo Dockerfile nếu cần | P3 | `Dockerfile` | Có thể tái tạo môi trường chạy trên máy khác. |
 | 19.7 | Tạo kiểm tra tự động cơ bản nếu cần | P3 | Cấu hình kiểm tra tự động | Chạy được kiểm thử cơ bản và kiểm tra định dạng. |
 
-### 7.21. Làm cứng bản nộp cuối
+### 7.21. Hoàn thiện bản nộp cuối
 
 | Mã việc | Công việc | Ưu tiên | Sản phẩm bàn giao | Tiêu chí nghiệm thu |
 |---|---:|---:|---|---|
@@ -795,7 +795,7 @@ contract đầu ra
 -> bộ kiểm thử khó
 -> cải thiện bằng lỗi thật
 -> học máy nếu thật sự cần
--> làm cứng bản nộp cuối
+-> hoàn thiện bản nộp cuối
 ```
 
 Nếu nhóm tuân thủ thứ tự này, dự án sẽ giảm rủi ro sai định dạng, sai vị trí và sai mã chuẩn; đồng thời vẫn có đường mở rộng rõ ràng để tăng điểm khi nền tảng đã ổn định.
