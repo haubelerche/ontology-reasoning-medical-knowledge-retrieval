@@ -1,0 +1,27 @@
+defaults:
+  - default
+
+runtime:
+  mode: "baseline"
+  enable_llm_fallback: false
+
+entity_extraction:
+  use_rules: true
+  use_dictionaries: true
+  use_ner: false
+  use_llm_fallback: false
+
+normalization:
+  use_exact_alias: true
+  use_fuzzy: true
+  use_bm25: true
+  use_dense: false
+  use_cross_encoder: false
+
+assertion:
+  use_rules: true
+  use_classifier: false
+
+ontology:
+  enable_reasoner: true
+  use_deterministic_rules: true

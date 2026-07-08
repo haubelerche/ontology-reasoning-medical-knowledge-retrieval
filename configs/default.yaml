@@ -1,0 +1,50 @@
+runtime:
+  mode: "baseline"
+  seed: 42
+  fail_fast: true
+  enable_llm_fallback: false
+
+io:
+  input_dir: "test/input"
+  output_dir: "outputs/final"
+  overwrite: false
+  encoding: "utf-8"
+
+schema:
+  internal_position_mode: "end_exclusive"
+  output_position_mode: "end_inclusive"
+  include_patient_info: false
+  include_relations: false
+  require_all_fields: true
+
+entity_extraction:
+  rule_threshold: 0.90
+  ner_threshold: 0.55
+  merge_overlap_iou: 0.50
+
+normalization:
+  icd_top_k: 3
+  icd_experimental_top_k: 5
+  rxnorm_exact_top_k: 1
+  rxnorm_ambiguous_top_k: 3
+  candidate_sort: "final_score_desc_code_asc"
+  allow_empty_candidates: true
+
+assertion:
+  classifier_threshold: 0.60
+  assertion_order:
+    - "isNegated"
+    - "isFamily"
+    - "isHistorical"
+
+ontology:
+  enable_reasoner: true
+  ontology_score_weight: 0.20
+  relation_graph_internal_only: true
+
+paths:
+  icd_kb: "data/processed_kb/icd_concepts.jsonl"
+  rxnorm_kb: "data/processed_kb/rxnorm_concepts.jsonl"
+  icd_aliases: "data/processed_kb/icd_aliases.jsonl"
+  rxnorm_aliases: "data/processed_kb/rxnorm_aliases.jsonl"
+  run_manifest: "outputs/run_manifest.yaml"

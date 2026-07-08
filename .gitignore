@@ -1,0 +1,93 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyre/
+.coverage
+.coverage.*
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# IDE and OS files
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build and packaging artifacts
+build/
+dist/
+*.egg-info/
+*.egg
+pip-wheel-metadata/
+
+# Project runtime artifacts
+logs/*
+!logs/.gitkeep
+outputs/*
+!outputs/.gitkeep
+submission*.zip
+*.zip
+
+# Data and knowledge-base artifacts
+data/raw_kb/*
+data/processed_kb/*
+data/synthetic/*
+data/dev/*
+!data/raw_kb/.gitkeep
+!data/processed_kb/.gitkeep
+!data/synthetic/.gitkeep
+!data/dev/.gitkeep
+!data/dev/hard_cases.jsonl
+
+# Competition input/output folders
+test/input/*
+test/output/*
+!test/input/.gitkeep
+!test/output/.gitkeep
+
+# Model and index artifacts
+models/*
+indexes/*
+!models/.gitkeep
+!indexes/.gitkeep
+
+# Common large ML/data formats
+*.parquet
+*.feather
+*.arrow
+*.pkl
+*.pickle
+*.joblib
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.faiss
+*.index
+*.bin
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.orig

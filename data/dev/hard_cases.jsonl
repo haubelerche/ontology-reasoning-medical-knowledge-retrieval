@@ -1,0 +1,8 @@
+{"id":"hard_001","text":"Bệnh nhân không ho, còn tức ngực.","focus":["negation_scope","contrast_cue","symptom_boundary"]}
+{"id":"hard_002","text":"Gia đình đưa bệnh nhân vào viện vì đau bụng.","focus":["family_word_not_family_assertion"]}
+{"id":"hard_003","text":"Tiền sử gia đình có hen phế quản.","focus":["family_history_multi_assertion","diagnosis_mapping"]}
+{"id":"hard_004","text":"Bệnh nhân đang dùng ThuốcA 10 mg, trước đây từng dùng ThuốcB 5 mg.","focus":["current_vs_historical_drug","drug_strength"]}
+{"id":"hard_005","text":"WBC:14,43; NEUT% (Tỷ lệ % bạch cầu trung tính):76,4;","focus":["multiple_lab_pairs","decimal_comma"]}
+{"id":"hard_006","text":"Chẩn đoán bệnh trào ngược dạ dày - thực quản.","focus":["diagnosis_boundary","icd_specificity"]}
+{"id":"hard_007","text":"Dùng Chlorpheniramine 0.4 MG/ML trong tiền sử.","focus":["rxnorm_strength","historical_drug"]}
+{"id":"hard_008","text":"Không ghi nhận đau ngực, tuy nhiên bệnh nhân khó thở khi gắng sức.","focus":["negation_scope_stop","symptom_recall"]}
