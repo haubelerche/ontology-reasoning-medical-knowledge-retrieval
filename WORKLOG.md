@@ -1,6 +1,6 @@
 # Nhật ký tiến độ dự án
 
-#12/07/2026
+# 12/07/2026
 ## 1. Context
 
 Tài liệu này là snapshot kỹ thuật của repository tại ngày 12/07/2026, bao gồm cả các thay đổi chưa commit. Một hạng mục chỉ được đánh dấu hoàn thành khi đã có code/tài nguyên tương ứng và có kiểm tra thực thi; cấu hình định hướng không được tính là implementation hoàn chỉnh.
