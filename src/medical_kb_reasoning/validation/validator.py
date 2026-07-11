@@ -32,7 +32,7 @@ def validate_output_items(
     *,
     icd_codes: Iterable[str] | None = None,
     rxnorm_codes: Iterable[str] | None = None,
-    output_position_mode: str = "end_inclusive",
+    output_position_mode: str = "end_exclusive",
     strict_fields: bool = True,
 ) -> None:
     if not isinstance(items, list):
@@ -142,4 +142,3 @@ def _validate_candidates(candidates: list, entity_type: str, codes: CodeSets, in
             raise ValidationError(f"Item {index}.candidates contains non-RxNorm codes: {invalid}")
     elif candidates:
         raise ValidationError(f"Item {index}.candidates must be empty for type {entity_type}")
-

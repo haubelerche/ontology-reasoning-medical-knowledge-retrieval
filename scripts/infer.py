@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--input_dir", default=None)
     parser.add_argument("--output_dir", default=None)
     parser.add_argument("--config", default="configs/baseline.yaml")
+    parser.add_argument(
+        "--zip_output",
+        default=None,
+        help="Optional submission ZIP path; JSON files are stored under output/.",
+    )
     return parser.parse_args()
 
 
@@ -34,8 +40,16 @@ def main() -> int:
     pipeline = BaselinePipeline(config)
     result = pipeline.run_batch(input_dir, output_dir)
     print(f"processed={result.processed} written={result.written} errors={len(result.errors)}")
+    print(f"audit {result.audit_summary()}")
     for error in result.errors:
         print(error, file=sys.stderr)
+    if args.zip_output and not result.errors:
+        zip_path = Path(args.zip_output)
+        zip_path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for output_file in sorted(Path(output_dir).glob("*.json")):
+                archive.write(output_file, arcname=f"output/{output_file.name}")
+        print(f"zip={zip_path} files={result.written}")
     return 1 if result.errors else 0
 
 

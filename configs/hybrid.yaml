@@ -1,0 +1,30 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "hybrid"
+  enable_llm_fallback: true
+  workers: 2
+
+entity_extraction:
+  use_llm_fallback: true
+
+assertion:
+  use_llm_fallback: true
+
+llm:
+  enabled: true
+  required: true
+  fail_on_chunk_error: false
+  retries: 2
+  base_url: "http://127.0.0.1:8080"
+  model: "qwen2.5-7b-instruct"
+  chunk_chars: 2000
+  overlap_chars: 160
+  max_tokens: 2048
+  timeout_seconds: 240
+  cache_mode: "read_write"
+  cache_dir: "outputs/llm_cache"
+  skip_roles:
+    - "laboratory"
+    - "procedure"

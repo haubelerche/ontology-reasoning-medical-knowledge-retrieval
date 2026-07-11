@@ -7,14 +7,14 @@ from medical_kb_reasoning.schemas import CandidateCode, Entity
 from medical_kb_reasoning.validation import ValidationError, entity_to_output_item, validate_output_items
 
 
-def test_writer_converts_internal_exclusive_to_output_inclusive() -> None:
+def test_writer_preserves_official_end_exclusive_position() -> None:
     raw = "Bệnh nhân ho."
     start = raw.index("ho")
     entity = Entity(text="ho", start=start, end=start + 2, type=ENTITY_SYMPTOM)
 
     item = entity_to_output_item(entity, raw)
 
-    assert item["position"] == [start, start + 1]
+    assert item["position"] == [start, start + 2]
     validate_output_items(raw, [item])
 
 

@@ -1,0 +1,10 @@
+release_id: kb_20260710_v001
+schema_version: 1.0.0
+created_at: '2026-07-10T00:00:00-04:00'
+sources:
+  icd:
+    adapter: who_nested_xml
+    raw_path: data/raw_kb/who_icd10/2019/icd_10_v2019.xml
+  rxnorm:
+    adapter: rxnav_normalized_sqlite
+    raw_path: data/raw_kb/rxnorm_rxnav/2026-06-22/medical-codes.db

@@ -12,7 +12,7 @@ io:
 
 schema:
   internal_position_mode: "end_exclusive"
-  output_position_mode: "end_inclusive"
+  output_position_mode: "end_exclusive"
   include_patient_info: false
   include_relations: false
   require_all_fields: true
@@ -23,6 +23,8 @@ entity_extraction:
   merge_overlap_iou: 0.50
 
 normalization:
+  require_kb: false
+  require_lexical_index: false
   icd_top_k: 3
   icd_experimental_top_k: 5
   rxnorm_exact_top_k: 1
@@ -47,4 +49,6 @@ paths:
   rxnorm_kb: "data/processed_kb/rxnorm_concepts.jsonl"
   icd_aliases: "data/processed_kb/icd_aliases.jsonl"
   rxnorm_aliases: "data/processed_kb/rxnorm_aliases.jsonl"
+  lexical_index: "indexes/kb_20260710_v001/lexical_index.sqlite"
+  clinical_aliases: "configs/clinical_aliases.json"
   run_manifest: "outputs/run_manifest.yaml"

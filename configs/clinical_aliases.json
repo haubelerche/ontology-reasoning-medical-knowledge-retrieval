@@ -1,0 +1,1111 @@
+{
+  "version": "clinical_aliases_v1",
+  "aliases": [
+    {
+      "system": "ICD10",
+      "alias": "rung nhi kich phat",
+      "code": "I48.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "rung nhi",
+      "code": "I48.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "beo phi",
+      "code": "E66.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu bieu mo tuyen dai trang",
+      "code": "C18.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu dai trang",
+      "code": "C18.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "u ac cua dai trang",
+      "code": "C18.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "u ac truc trang",
+      "code": "C20",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu truc trang",
+      "code": "C20",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang san tuyen tien liet",
+      "code": "N40",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "bach cau dong tuy man",
+      "code": "C92.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh dong mach vanh",
+      "code": "I25.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh tim mach do xo vua dong mach",
+      "code": "I25.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem mo te bao",
+      "code": "L03.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "herpes simplex",
+      "code": "B00.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "thuy dau zona",
+      "code": "B02.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "xuat huyet noi so",
+      "code": "I62.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "xuat huyet duoi nhen",
+      "code": "I60.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem tuy",
+      "code": "K85.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem tui mat cap",
+      "code": "K81.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem tui mat",
+      "code": "K81.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang cholesterol mau",
+      "code": "E78.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ngung tho khi ngu",
+      "code": "G47.3",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "dai thao duong",
+      "code": "E11.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "su dung thuoc la",
+      "code": "Z72.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nang mang nhen",
+      "code": "G93.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "cuong can giap nguyen phat",
+      "code": "E21.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang calci mau",
+      "code": "E83.52",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "con dau that nguc on dinh",
+      "code": "I20.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh gut",
+      "code": "M10.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "sacoit",
+      "code": "D86.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh phoi ke",
+      "code": "J84.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "suy giam mien dich",
+      "code": "D84.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh phoi tac nghen man tinh",
+      "code": "J44.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem khop nhiem trung",
+      "code": "M00.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "boc tach dong mach chu",
+      "code": "I71.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tach thanh dong mach chu",
+      "code": "I71.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nhoi mau co tim",
+      "code": "I21.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang huyet ap",
+      "code": "I10",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ang huyet ap",
+      "code": "I10",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tu mau duoi mang cung",
+      "code": "I62.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "xuat huyet duoi mang cung",
+      "code": "I62.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "phinh dong mach chu",
+      "code": "I71.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nhiem khuan huyet",
+      "code": "A41.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hep ong song",
+      "code": "M48.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh than da nang",
+      "code": "Q61.3",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "suy than cap",
+      "code": "N17.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "suy than",
+      "code": "N19",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "soi ong dan mat",
+      "code": "K80.5",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "soi doan cuoi ong mat chu",
+      "code": "K80.5",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hoi chung ruot kich thich",
+      "code": "K58.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem thuc quan",
+      "code": "K20.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "loet ta trang",
+      "code": "K26.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hep van dong mach chu",
+      "code": "I35.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu bieu mo te bao mat",
+      "code": "C22.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu duong mat",
+      "code": "C24.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu bieu mo te bao than",
+      "code": "C64.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "rung cuong nhi",
+      "code": "I48.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh graves",
+      "code": "E05.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hep dong mach canh",
+      "code": "I65.2",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "thoat vi canh thuc quan",
+      "code": "K44.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "thoat vi hoanh",
+      "code": "K44.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem be than",
+      "code": "N12",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "u ac cua dau tuy",
+      "code": "C25.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ap xe",
+      "code": "L02.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "chen ep tim",
+      "code": "I31.4",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "not tuyen giap",
+      "code": "E04.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "u ac cua tuyen tien liet",
+      "code": "C61",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ho van hai la",
+      "code": "I34.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh mach mau ngoai bien",
+      "code": "I73.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh ly than kinh ngoai bien",
+      "code": "G62.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem than kinh ngoai bien",
+      "code": "G62.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "thuyen tac phoi",
+      "code": "I26.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem gan virus c",
+      "code": "B19.2",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang ap dong mach phoi",
+      "code": "I27.2",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "u lympho khong hodgkin",
+      "code": "C85.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "u co tron tu cung",
+      "code": "D25.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem noi tam mac",
+      "code": "I38",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nhiem trung duong tiet nieu",
+      "code": "N39.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "dai trang gian",
+      "code": "K59.3",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tran dich mang phoi",
+      "code": "J90",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "bang quang than kinh",
+      "code": "N31.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "liet hai chi duoi",
+      "code": "G82.2",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "loet ti de",
+      "code": "L89.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nhip cham xoang",
+      "code": "R00.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "da u tuy xuong",
+      "code": "C90.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh than man",
+      "code": "N18.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "xo gan do ruou",
+      "code": "K70.3",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "xo gan mat bu",
+      "code": "K72.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang lipid mau",
+      "code": "E78.5",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hep dong mach than",
+      "code": "I70.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ngat xiu do phan ung than kinh mach mau",
+      "code": "R55",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ngoai tam thu nhi",
+      "code": "I49.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ngoai tam thu that",
+      "code": "I49.3",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "xep phoi",
+      "code": "J98.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem phoi benh vien",
+      "code": "J18.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "thuyen tac tinh mach sau",
+      "code": "I82.4",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu phoi khong te bao nho",
+      "code": "C34.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ha kali mau",
+      "code": "E87.6",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nhiem trung duong ho hap tren cap",
+      "code": "J06.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "bloc nhi that",
+      "code": "I44.2",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "suy giam nhan thuc",
+      "code": "R41.8",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "thieu mau co tim",
+      "code": "I25.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem da day ruot do virus",
+      "code": "K52.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "trao nguoc da day",
+      "code": "K21.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "loet thuc quan",
+      "code": "K22.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu vu di can",
+      "code": "C50.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang men gan",
+      "code": "R74.8",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tang bilirubin mau",
+      "code": "E80.6",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tac mach huyet khoi tinh mach chu duoi",
+      "code": "I82.2",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "gay co xuong dui",
+      "code": "S72.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "u tuyen",
+      "code": "D36.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "khoi u truc trang",
+      "code": "C20",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nhoi mau cu",
+      "code": "I63.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hoi chung khang enzym",
+      "code": "D89.89",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "khoi mau tu duoi mang cung",
+      "code": "I62.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "bam dap nhu mo",
+      "code": "S06.3",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "tu mau ngoai mang cung",
+      "code": "S06.4",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu vu trai",
+      "code": "C50.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ro dong tinh mach",
+      "code": "I77.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "suy tim khong dac hieu",
+      "code": "I50.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh ly than do bk",
+      "code": "B33.8",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem phoi thuy",
+      "code": "J18.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "roi loan can bang kiem toan",
+      "code": "E87.4",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "thay doi thoai hoa",
+      "code": "M17.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu bieu mo tuyen giat nhu",
+      "code": "C73",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu bieu mo tuyen",
+      "code": "C80.1",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hoi chung nghien ruou",
+      "code": "F10.2",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "benh ly chat trang",
+      "code": "R90.82",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "gian duong dan mat",
+      "code": "K83.8",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "hoi chung mach vanh cap",
+      "code": "I24.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "nhiem trung duong tiet nieu",
+      "code": "N39.0",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ung thu di can",
+      "code": "C79.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "ton thuong o tieu xuong",
+      "code": "M89.5",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "roi loan lo au",
+      "code": "F41.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "natriclori",
+      "code": "9863",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "vicodin",
+      "code": "214182",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "levafloxacin",
+      "code": "82122",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "torsemide",
+      "code": "38413",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "insulin glargine",
+      "code": "274783",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "isosorbide",
+      "code": "6057",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "rosuvastatin",
+      "code": "301542",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "carvedilol",
+      "code": "20352",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "mucinex d",
+      "code": "214599",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "combivent",
+      "code": "151539",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "nitroglycerin",
+      "code": "4917",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "lovenox",
+      "code": "67108",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "heparin",
+      "code": "5224",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "taxol",
+      "code": "56946",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "cefepim",
+      "code": "20481",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "yeu to ix",
+      "code": "4249",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "albuterol va ipratropium",
+      "code": "214199",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "albuterol ipratropium",
+      "code": "214199",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "ns 0.9",
+      "code": "9863",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "albuterol",
+      "code": "435",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "z pack",
+      "code": "18631",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "nac",
+      "code": "197",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "klonopin",
+      "code": "2598",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    },
+    {
+      "system": "RXNORM",
+      "alias": "clonidine",
+      "code": "2599",
+      "match": "phrase_boundary",
+      "source": "curated_clinical_alias"
+    }
+  ]
+}

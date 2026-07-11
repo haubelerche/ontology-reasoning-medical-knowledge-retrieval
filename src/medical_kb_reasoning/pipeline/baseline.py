@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Lock
+from time import perf_counter
 from typing import Any
 
 from medical_kb_reasoning.assertion import AssertionRuleEngine
 from medical_kb_reasoning.config import config_get, load_config
-from medical_kb_reasoning.extraction import BaselineExtractor, merge_candidates
+from medical_kb_reasoning.extraction import (
+    BaselineExtractor,
+    ClinicalSectionParser,
+    LlamaCppExtractor,
+    merge_candidates,
+    refine_entities,
+)
 from medical_kb_reasoning.io.records import load_records, write_json
 from medical_kb_reasoning.normalization import BaselineMapper, KnowledgeBase, load_knowledge_base
 from medical_kb_reasoning.ontology import OntologyReasoner, build_relation_graph
@@ -21,6 +30,55 @@ class RunResult:
     processed: int = 0
     written: int = 0
     errors: list[str] = field(default_factory=list)
+    elapsed_seconds: float = 0.0
+    total_entities: int = 0
+    entities_by_type: dict[str, int] = field(default_factory=dict)
+    candidates_by_type: dict[str, int] = field(default_factory=dict)
+    sources: dict[str, int] = field(default_factory=dict)
+    llm_stats: dict[str, int] = field(default_factory=dict)
+    refinement_stats: dict[str, int] = field(default_factory=dict)
+    section_type_counts: dict[str, int] = field(default_factory=dict)
+
+    def audit_summary(self) -> str:
+        parts = [
+            f"elapsed_seconds={self.elapsed_seconds:.3f}",
+            f"entities={self.total_entities}",
+        ]
+        for entity_type in sorted(self.entities_by_type):
+            total = self.entities_by_type[entity_type]
+            with_candidates = self.candidates_by_type.get(entity_type, 0)
+            empty_rate = 0.0 if total == 0 else (total - with_candidates) / total
+            parts.append(
+                f"{_audit_type_label(entity_type)}:total={total},"
+                f"with_candidates={with_candidates},"
+                f"empty_rate={empty_rate:.3f}"
+            )
+        if self.sources:
+            parts.append(
+                "sources=" + ",".join(f"{key}:{self.sources[key]}" for key in sorted(self.sources))
+            )
+        if self.llm_stats:
+            parts.append(
+                "llm="
+                + ",".join(f"{key}:{self.llm_stats[key]}" for key in sorted(self.llm_stats))
+            )
+        if self.refinement_stats:
+            parts.append(
+                "refined="
+                + ",".join(
+                    f"{_ascii_audit_key(key)}:{self.refinement_stats[key]}"
+                    for key in sorted(self.refinement_stats)
+                )
+            )
+        if self.section_type_counts:
+            parts.append(
+                "section_types="
+                + ",".join(
+                    f"{_ascii_audit_key(key)}:{self.section_type_counts[key]}"
+                    for key in sorted(self.section_type_counts)
+                )
+            )
+        return " ".join(parts)
 
 
 class BaselinePipeline:
@@ -28,22 +86,52 @@ class BaselinePipeline:
         self.config = config
         self.kb = kb or load_knowledge_base(config)
         self.extractor = BaselineExtractor(self.kb, config)
+        self.llm_extractor = (
+            LlamaCppExtractor(config) if bool(config_get(config, "llm.enabled", False)) else None
+        )
+        if self.llm_extractor is not None and bool(config_get(config, "llm.required", False)):
+            self.llm_extractor.healthcheck()
         self.mapper = BaselineMapper(self.kb, config)
-        self.assertions = AssertionRuleEngine()
+        self.assertions = AssertionRuleEngine(config)
         self.reasoner = OntologyReasoner(config)
+        self.section_parser = ClinicalSectionParser()
+        self.source_counts: dict[str, int] = {}
+        self.refinement_counts: dict[str, int] = {}
+        self.section_type_counts: dict[str, int] = {}
+        self._audit_lock = Lock()
 
     @classmethod
     def from_config_path(cls, config_path: str | Path) -> "BaselinePipeline":
         return cls(load_config(config_path))
 
     def process_record(self, record: Record) -> list[dict]:
+        sections = self.section_parser.parse(record.text)
         candidates = self.extractor.extract(record)
+        if self.llm_extractor is not None:
+            candidates.extend(self.llm_extractor.extract(record))
         entities = merge_candidates(
             candidates,
             record.text,
             overlap_iou_threshold=float(config_get(self.config, "entity_extraction.merge_overlap_iou", 0.5)),
         )
-        self.assertions.apply(entities, record.text)
+        entities, refinement_stats = refine_entities(
+            entities,
+            record.text,
+            self.kb,
+            sections,
+        )
+        with self._audit_lock:
+            for key, value in refinement_stats.items():
+                self.refinement_counts[key] = self.refinement_counts.get(key, 0) + value
+            for entity in entities:
+                role = str(entity.evidence.get("section_role", "narrative"))
+                section_key = f"{role}/{entity.type}"
+                self.section_type_counts[section_key] = (
+                    self.section_type_counts.get(section_key, 0) + 1
+                )
+                for source in entity.sources:
+                    self.source_counts[source] = self.source_counts.get(source, 0) + 1
+        self.assertions.apply(entities, record.text, sections=sections)
         self.mapper.map_entities(entities)
         relations = build_relation_graph(entities, record.text)
         self.reasoner.rerank(entities, relations)
@@ -55,29 +143,64 @@ class BaselinePipeline:
 
     def run_batch(self, input_dir: str | Path, output_dir: str | Path) -> RunResult:
         result = RunResult()
+        started = perf_counter()
         records = load_records(input_dir, encoding=str(config_get(self.config, "io.encoding", "utf-8")))
         output_root = Path(output_dir)
         output_root.mkdir(parents=True, exist_ok=True)
         fail_fast = bool(config_get(self.config, "runtime.fail_fast", True))
+        workers = max(1, int(config_get(self.config, "runtime.workers", 1)))
 
-        for record in records:
-            result.processed += 1
+        def process(record: Record) -> tuple[Record, list[dict] | None, Exception | None]:
             try:
-                items = self.process_record(record)
+                return record, self.process_record(record), None
+            except Exception as exc:  # noqa: BLE001 - converted to a record-level result.
+                return record, None, exc
+
+        if workers == 1:
+            processed_records = map(process, records)
+        else:
+            executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="inference")
+            processed_records = executor.map(process, records)
+
+        try:
+            for record, items, error in processed_records:
+                result.processed += 1
+                if error is not None:
+                    message = f"{record.record_id}: {error}"
+                    result.errors.append(message)
+                    if fail_fast:
+                        raise error
+                    continue
+                assert items is not None
                 write_json(output_root / f"{record.record_id}.json", items)
                 result.written += 1
-            except Exception as exc:  # noqa: BLE001 - CLI should report record-level failures.
-                message = f"{record.record_id}: {exc}"
-                result.errors.append(message)
-                if fail_fast:
-                    raise
+                result.total_entities += len(items)
+                for item in items:
+                    entity_type = str(item["type"])
+                    result.entities_by_type[entity_type] = (
+                        result.entities_by_type.get(entity_type, 0) + 1
+                    )
+                    if item.get("candidates"):
+                        result.candidates_by_type[entity_type] = (
+                            result.candidates_by_type.get(entity_type, 0) + 1
+                        )
+        finally:
+            if workers > 1:
+                executor.shutdown(wait=True, cancel_futures=bool(result.errors))
+
+        result.elapsed_seconds = perf_counter() - started
+        result.sources = dict(self.source_counts)
+        if self.llm_extractor is not None:
+            result.llm_stats = dict(self.llm_extractor.stats)
+        result.refinement_stats = dict(self.refinement_counts)
+        result.section_type_counts = dict(self.section_type_counts)
         return result
 
     def _to_output(self, record: Record, entities: list[Entity]) -> list[dict]:
         return entities_to_output_items(
             entities,
             record.text,
-            output_position_mode=str(config_get(self.config, "schema.output_position_mode", "end_inclusive")),
+            output_position_mode=str(config_get(self.config, "schema.output_position_mode", "end_exclusive")),
         )
 
     def _validate(self, record: Record, items: list[dict]) -> None:
@@ -86,9 +209,24 @@ class BaselinePipeline:
             items,
             icd_codes=self.kb.icd_codes,
             rxnorm_codes=self.kb.rxnorm_codes,
-            output_position_mode=str(config_get(self.config, "schema.output_position_mode", "end_inclusive")),
+            output_position_mode=str(config_get(self.config, "schema.output_position_mode", "end_exclusive")),
             strict_fields=bool(config_get(self.config, "schema.require_all_fields", True)),
         )
+
+
+def _audit_type_label(entity_type: str) -> str:
+    labels = {
+        "CHẨN_ĐOÁN": "diagnosis",
+        "THUỐC": "drug",
+        "TRIỆU_CHỨNG": "symptom",
+        "TÊN_XÉT_NGHIỆM": "lab_name",
+        "KẾT_QUẢ_XÉT_NGHIỆM": "lab_result",
+    }
+    return labels.get(entity_type, entity_type.encode("ascii", "backslashreplace").decode("ascii"))
+
+
+def _ascii_audit_key(value: str) -> str:
+    return value.encode("ascii", "backslashreplace").decode("ascii")
 
 
 def validate_output_directory(
@@ -118,11 +256,10 @@ def validate_output_directory(
                 items,
                 icd_codes=kb.icd_codes,
                 rxnorm_codes=kb.rxnorm_codes,
-                output_position_mode=str(config_get(config, "schema.output_position_mode", "end_inclusive")),
+                output_position_mode=str(config_get(config, "schema.output_position_mode", "end_exclusive")),
                 strict_fields=bool(config_get(config, "schema.require_all_fields", True)),
             )
             result.written += 1
         except (ValidationError, ValueError, OSError) as exc:
             result.errors.append(f"{record.record_id}: {exc}")
     return result
-

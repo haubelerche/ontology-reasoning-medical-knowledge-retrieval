@@ -32,18 +32,25 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
 
 
 def load_config(config_path: str | Path = "configs/baseline.yaml") -> dict[str, Any]:
-    path = Path(config_path)
-    config = load_yaml(path)
+    return _load_with_defaults(Path(config_path), seen=set())
 
+
+def _load_with_defaults(path: Path, *, seen: set[Path]) -> dict[str, Any]:
+    resolved = path.resolve()
+    if resolved in seen:
+        chain = " -> ".join(str(item) for item in [*seen, resolved])
+        raise ValueError(f"Circular config defaults detected: {chain}")
+    seen = {*seen, resolved}
+    config = load_yaml(path)
     merged: dict[str, Any] = {}
     for default in config.get("defaults", []) or []:
         if isinstance(default, str):
             default_path = path.parent / f"{default}.yaml"
-            merged = deep_merge(merged, load_yaml(default_path))
+            merged = deep_merge(merged, _load_with_defaults(default_path, seen=seen))
         elif isinstance(default, dict):
             for _, value in default.items():
                 default_path = path.parent / f"{value}.yaml"
-                merged = deep_merge(merged, load_yaml(default_path))
+                merged = deep_merge(merged, _load_with_defaults(default_path, seen=seen))
 
     return deep_merge(merged, config)
 
@@ -55,4 +62,3 @@ def config_get(config: dict[str, Any], dotted_key: str, default: Any = None) -> 
             return default
         current = current[part]
     return current
-

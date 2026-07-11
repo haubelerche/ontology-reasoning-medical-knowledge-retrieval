@@ -1,0 +1,7 @@
+paths:
+  kb_manifest: data/processed_kb/releases/kb_20260710_v001/manifest.yaml
+  icd_kb: data/processed_kb/icd_concepts.jsonl
+  rxnorm_kb: data/processed_kb/rxnorm_concepts.jsonl
+  icd_aliases: data/processed_kb/icd_aliases.jsonl
+  rxnorm_aliases: data/processed_kb/rxnorm_aliases.jsonl
+  lexical_index: indexes/kb_20260710_v001/lexical_index.sqlite

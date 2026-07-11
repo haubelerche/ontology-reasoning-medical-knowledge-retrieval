@@ -1,0 +1,14 @@
+schema_version: gold_v1_end_exclusive
+hard_dev:
+  total: 50
+  development: 35
+  regression_locked: 15
+  review_status: machine_validated_pending_domain_review
+  sha256: 6e586b0b9650b6641d370980ec9c8bdfe28bee7d4cdb57c0c152d130d4accfe4
+synthetic:
+  train: 800
+  dev: 200
+  seed: 42
+  template_families_disjoint: true
+  train_sha256: 443fc3716d5cef6be4db40efed90893ad1e17d83b5cc8f5b5a2f9f056cdf117f
+  dev_sha256: 91e4ed779d6c3ebc850a512489775031dd3e834db693223a46bb4a6b840cf8f8

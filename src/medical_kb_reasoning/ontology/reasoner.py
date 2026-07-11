@@ -23,7 +23,15 @@ class OntologyReasoner:
                 ontology_score = self._score_candidate(entity, candidate, relations)
                 candidate.evidence["ontology_score"] = ontology_score
                 candidate.evidence["pre_ontology_score"] = candidate.score
-                candidate.score = min(1.0, max(0.0, candidate.score + self.weight * ontology_score))
+                # Preserve lexical ordering near 1.0 instead of saturating many candidates into ties.
+                candidate.score = min(
+                    1.0,
+                    max(
+                        0.0,
+                        candidate.score
+                        + self.weight * ontology_score * (1.0 - candidate.score),
+                    ),
+                )
                 candidate.evidence["final_score"] = candidate.score
                 adjusted.append(candidate)
             entity.candidates = sorted(adjusted, key=lambda item: (-item.score, item.code))
@@ -73,4 +81,3 @@ def _rxnorm_ontology_score(entity: Entity, candidate: CandidateCode) -> float:
     if tty:
         score += 0.05
     return min(score, 1.0)
-

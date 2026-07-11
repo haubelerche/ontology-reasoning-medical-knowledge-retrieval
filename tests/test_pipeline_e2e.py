@@ -14,7 +14,7 @@ def test_pipeline_writes_matching_json_files(tmp_path: Path) -> None:
     (input_dir / "1.txt").write_text("Bệnh nhân không ho. WBC:14,43;", encoding="utf-8")
     (input_dir / "2.txt").write_text("", encoding="utf-8")
 
-    pipeline = BaselinePipeline({"schema": {"output_position_mode": "end_inclusive"}})
+    pipeline = BaselinePipeline({"schema": {"output_position_mode": "end_exclusive"}})
     result = pipeline.run_batch(input_dir, output_dir)
 
     assert result.processed == 2
@@ -25,4 +25,3 @@ def test_pipeline_writes_matching_json_files(tmp_path: Path) -> None:
     raw = (input_dir / "1.txt").read_text(encoding="utf-8")
     items = json.loads((output_dir / "1.json").read_text(encoding="utf-8"))
     validate_output_items(raw, items)
-

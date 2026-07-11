@@ -1,39 +1,277 @@
-# Ontology Reasoning Medical Knowledge Retrieval
+# Trích xuất và chuẩn hóa thực thể y khoa tiếng Việt
 
-This repository contains the documentation and implementation scaffold for a clinical text processing system that extracts medical concepts, assigns contextual assertions, maps diagnoses to ICD and drugs to RxNorm, and uses ontology-aware reasoning to improve retrieval and validation.
+Repository này triển khai pipeline đọc hồ sơ y khoa dạng văn bản `.txt`, trích xuất thực thể lâm sàng, suy luận ngữ cảnh và chuẩn hóa chẩn đoán/thuốc sang ICD-10/RxNorm. Đường chạy mặc định là baseline xác định, không cần GPU; chế độ hybrid có thể dùng LLM cục bộ qua `llama.cpp` để bổ sung recall.
 
-## Start Here
+> Hệ thống phục vụ xử lý dữ liệu và nghiên cứu. Kết quả không phải chẩn đoán, chỉ định điều trị hoặc tư vấn y khoa.
 
-- [Project documentation](docs/00_README.md)
-- [Decisions and assumptions](docs/02_DECISIONS_AND_ASSUMPTIONS.md)
-- [Output contract](docs/product/04_OUTPUT_CONTRACT.md)
-- [System architecture](docs/technical/01_SYSTEM_ARCHITECTURE.md)
-- [Ontological reasoning design](docs/technical/13_ONTOLOGICAL_REASONING_DESIGN.md)
+## 1. Khả năng hiện tại
 
-## Locked Baseline Decisions
+Hệ thống nhận diện năm loại thực thể:
 
-| Area | Decision |
-|---|---|
-| Internal span | `end-exclusive` |
-| Final JSON span | `end-inclusive` |
-| Patient info | Do not output unless the official schema adds a patient-info type. |
-| Relation graph | Internal only unless the official schema adds `relations`. |
-| ICD candidates | Default top-3; test top-5 only with hard dev validation. |
-| RxNorm candidates | Top-1 for exact structured match; up to top-3 when ambiguous. |
+| Nhãn | Ý nghĩa | Chuẩn hóa |
+|---|---|---|
+| `TRIỆU_CHỨNG` | Triệu chứng hoặc biểu hiện lâm sàng | Không |
+| `TÊN_XÉT_NGHIỆM` | Tên xét nghiệm hoặc chỉ số | Không |
+| `KẾT_QUẢ_XÉT_NGHIỆM` | Giá trị, đơn vị hoặc kết quả định tính | Không |
+| `CHẨN_ĐOÁN` | Bệnh hoặc chẩn đoán | ICD-10 |
+| `THUỐC` | Thuốc, hàm lượng và dạng dùng | RxNorm |
 
-## Repository Layout
+Với triệu chứng, chẩn đoán và thuốc, hệ thống có thể gắn ba assertion: `isNegated` (phủ định), `isFamily` (thuộc người thân) và `isHistorical` (tiền sử).
+
+Luồng xử lý chính:
 
 ```text
-configs/      Runtime configuration files.
-data/         Local KB, synthetic, and dev data placeholders.
-docs/         Product and technical documentation.
-indexes/      Local retrieval indexes.
-logs/         Runtime logs.
-models/       Local model checkpoints.
-outputs/      Generated outputs and run artifacts.
-scripts/      CLI entry points.
-src/          Python package source.
-tests/        Unit and integration tests.
+Văn bản UTF-8
+  -> phân vùng hồ sơ lâm sàng
+  -> trích xuất thực thể bằng luật/từ điển
+  -> LLM cục bộ bổ sung (chỉ khi dùng hybrid)
+  -> hợp nhất và lọc span
+  -> suy luận assertion
+  -> ánh xạ ICD-10/RxNorm
+  -> ontology reranking
+  -> kiểm tra và ghi JSON
 ```
 
-Large data, model, index, log, and output artifacts are intentionally ignored by Git. Use `.gitkeep` files only to preserve the expected directory structure.
+Mô tả bài toán, kiến trúc và quyết định công nghệ nằm trong [SOLUTION.md](SOLUTION.md). Tiến độ và backlog nằm trong [WORKLOG.md](WORKLOG.md).
+
+## 2. Yêu cầu hệ thống
+
+### Baseline
+
+- Python `3.11` hoặc `3.12`;
+- khoảng 100 MB dung lượng cho KB và chỉ mục hiện có;
+- không yêu cầu GPU hoặc dịch vụ bên ngoài.
+
+### Hybrid LLM
+
+Ngoài yêu cầu baseline, chế độ hybrid cần:
+
+- Windows, PowerShell và GPU NVIDIA tương thích CUDA;
+- `uv`/`uvx` để tải model từ Hugging Face;
+- khoảng 7 GB dung lượng cho runtime và model;
+- kết nối mạng trong bước cài `llama.cpp` và model.
+
+## 3. Cài đặt
+
+### Windows PowerShell
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+Cài thêm công cụ phát triển và kiểm thử:
+
+```powershell
+python -m pip install -e ".[dev]"
+```
+
+### Linux/macOS
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+Không nên dùng trực tiếp `requirements.txt` cho baseline tối thiểu vì file này bao gồm cả stack ML thử nghiệm. Chỉ cài stack đó khi cần phát triển `full` mode:
+
+```powershell
+python -m pip install -e ".[full,dev]"
+```
+
+## 4. Kiểm tra tài nguyên trước khi chạy
+
+Baseline hiện yêu cầu bốn file KB JSONL và một chỉ mục SQLite FTS5 được khai báo trong `configs/baseline.yaml`:
+
+```text
+data/processed_kb/icd_concepts.jsonl
+data/processed_kb/icd_aliases.jsonl
+data/processed_kb/rxnorm_concepts.jsonl
+data/processed_kb/rxnorm_aliases.jsonl
+indexes/kb_20260710_v001/lexical_index.sqlite
+```
+
+Hai lệnh sau chỉ kiểm tra khả năng nạp KB và truy vấn index; chúng không tải hoặc tái tạo dữ liệu:
+
+```powershell
+python scripts/build_kb.py --config configs/baseline.yaml
+python scripts/build_index.py --config configs/baseline.yaml
+```
+
+Nếu một tài nguyên bị thiếu, cần khôi phục đúng payload release `kb_20260710_v001` trước khi chạy inference.
+
+## 5. Chạy baseline
+
+Đầu vào là một thư mục chứa các file `.txt` UTF-8. Tên file không cần là số, nhưng mỗi tên phải duy nhất.
+
+```powershell
+python scripts/infer.py `
+  --input_dir test_data `
+  --output_dir outputs/final `
+  --config configs/baseline.yaml
+```
+
+Tạo đồng thời ZIP nộp bài:
+
+```powershell
+python scripts/infer.py `
+  --input_dir test_data `
+  --output_dir outputs/final `
+  --config configs/baseline.yaml `
+  --zip_output output.zip
+```
+
+Pipeline tạo một file JSON cùng tên cho mỗi file đầu vào, ví dụ `test_data/1.txt` tạo `outputs/final/1.json`.
+
+## 6. Hợp đồng đầu ra
+
+Mỗi JSON là một danh sách entity:
+
+```json
+[
+  {
+    "text": "ho",
+    "position": [16, 18],
+    "type": "TRIỆU_CHỨNG",
+    "assertions": ["isNegated"],
+    "candidates": []
+  }
+]
+```
+
+| Trường | Quy ước |
+|---|---|
+| `text` | Chuỗi nguyên văn trong hồ sơ đầu vào |
+| `position` | `[start, end)` theo chỉ số ký tự, bắt đầu từ 0; `end` không thuộc span |
+| `type` | Một trong năm nhãn được hỗ trợ |
+| `assertions` | Danh sách assertion hợp lệ, có thể rỗng |
+| `candidates` | ICD-10 cho chẩn đoán, RxNorm cho thuốc; loại khác để rỗng |
+
+`configs/default.yaml` và các bộ dữ liệu phát triển hiện dùng `end_exclusive`. Không trộn kết quả cũ dùng `end_inclusive` với evaluator hiện tại.
+
+## 7. Chạy hybrid với LLM cục bộ
+
+Baseline nên được chạy và đo trước để có mốc so sánh. Sau đó cài runtime/model trên Windows:
+
+```powershell
+.\scripts\setup_llama_cpp.ps1
+```
+
+Khởi động server ở terminal thứ nhất:
+
+```powershell
+.\scripts\run_llama_server.ps1
+```
+
+Server chỉ lắng nghe tại `127.0.0.1:8080`. Ở terminal thứ hai:
+
+```powershell
+python scripts/infer.py `
+  --input_dir test_data `
+  --output_dir outputs/hybrid `
+  --config configs/hybrid.yaml
+```
+
+Hybrid dùng Qwen2.5-7B-Instruct GGUF Q4_K_M, xử lý theo chunk, cache response và sửa span về chuỗi gốc. LLM không tự quyết định mã ICD-10/RxNorm; candidate vẫn phải được tìm và xác thực qua KB.
+
+## 8. Kiểm thử và kiểm soát chất lượng
+
+### Chạy test
+
+```powershell
+$env:PYTEST_DISABLE_PLUGIN_AUTOLOAD="1"
+python -m pytest -q
+```
+
+Biến môi trường trên ngăn pytest tự nạp plugin toàn cục không thuộc dự án. Trong virtual environment sạch, có thể chạy trực tiếp `python -m pytest -q`.
+
+### Validate output
+
+```powershell
+python scripts/validate_outputs.py `
+  --input_dir test_data `
+  --output_dir outputs/final `
+  --config configs/baseline.yaml
+```
+
+### Audit phân bố và span
+
+```powershell
+python scripts/audit_outputs.py `
+  --input_dir test_data `
+  --output_dir outputs/final
+```
+
+### Đánh giá hard-dev
+
+```powershell
+python scripts/infer.py `
+  --input_dir data/dev/hard_dev_fixture/input `
+  --output_dir outputs/hard_dev `
+  --config configs/baseline.yaml
+
+python scripts/evaluate_hard_dev.py `
+  --gold data/dev/hard_dev.jsonl `
+  --output_dir outputs/hard_dev `
+  --enforce_gates
+```
+
+### Đóng gói độc lập
+
+```powershell
+python scripts/package_outputs.py `
+  --input_dir test_data `
+  --output_dir outputs/final `
+  --archive output.zip
+```
+
+Script đóng gói kiểm tra đủ/đúng tập file và cấu trúc `output/<record_id>.json` trong ZIP.
+
+## 9. Cấu hình runtime
+
+| File | Trạng thái | Mục đích |
+|---|---|---|
+| `configs/default.yaml` | Đang dùng | Giá trị mặc định và hợp đồng schema |
+| `configs/baseline.yaml` | Ổn định nhất | Luật, từ điển, fuzzy matching, BM25 và ontology |
+| `configs/hybrid.yaml` | Đã tích hợp, cần benchmark thêm | Baseline cộng LLM cục bộ |
+| `configs/full.yaml` | Định hướng, chưa production | NER, dense retrieval, cross-encoder và assertion classifier |
+
+Config dùng cơ chế kế thừa qua khóa `defaults`. Tham số CLI `--input_dir` và `--output_dir` ghi đè đường dẫn I/O trong config.
+
+## 10. Cấu trúc repository
+
+```text
+configs/                    Cấu hình runtime và alias lâm sàng
+data/                       KB, hard-dev và dữ liệu synthetic
+indexes/                    Chỉ mục SQLite FTS5
+models/                     llama.cpp và GGUF cục bộ
+scripts/                    CLI inference, validation, audit và packaging
+src/medical_kb_reasoning/   Mã nguồn pipeline
+tests/                      Unit test và integration test
+test_data/                  100 hồ sơ đầu vào hiện có
+outputs/                    Kết quả, báo cáo và cache cục bộ
+```
+
+## 11. Xử lý lỗi thường gặp
+
+| Lỗi | Nguyên nhân thường gặp | Cách xử lý |
+|---|---|---|
+| `Required knowledge base files are missing` | Chưa có payload KB hoặc chạy sai thư mục | Chạy từ repository root và khôi phục release KB |
+| `Required lexical index is missing` | Thiếu file SQLite | Kiểm tra `indexes/kb_20260710_v001/` |
+| `llama.cpp server is unavailable` | Chưa khởi động server hoặc sai port | Chạy `run_llama_server.ps1`, kiểm tra port `8080` |
+| Pytest lỗi do plugin ngoài dự án | Global environment tự nạp plugin | Dùng virtual environment sạch hoặc đặt `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` |
+| Span lệch một ký tự | Trộn end-inclusive và end-exclusive | Dùng thống nhất `configs/default.yaml` và tái sinh output cũ |
+
+## 12. Trạng thái và giới hạn
+
+- Baseline đã chạy end-to-end trên đủ 100 hồ sơ: ghi 100/100 JSON, validation không lỗi và đóng gói ZIP hợp lệ.
+- Hybrid đã được tích hợp nhưng chưa có benchmark chất lượng/độ trễ đủ để thay baseline mặc định.
+- Hard-dev gồm 50 bản ghi và còn chờ domain review; chỉ số hiện tại là regression nội bộ, không phải đánh giá độc lập.
+- Alias ICD tiếng Việt và RxNorm chưa thể bao phủ toàn bộ ngôn ngữ lâm sàng thực tế.
+- `full` mode mới thể hiện kiến trúc mục tiêu, chưa phải đường chạy hoàn chỉnh.
+
+Xem số liệu và các việc còn mở tại [WORKLOG.md](WORKLOG.md).

@@ -33,7 +33,7 @@ def entity_to_output_item(
     entity: Entity,
     raw_text: str,
     *,
-    output_position_mode: str = "end_inclusive",
+    output_position_mode: str = "end_exclusive",
 ) -> dict:
     entity.validate_span(raw_text)
 
@@ -60,10 +60,9 @@ def entities_to_output_items(
     entities: list[Entity],
     raw_text: str,
     *,
-    output_position_mode: str = "end_inclusive",
+    output_position_mode: str = "end_exclusive",
 ) -> list[dict]:
     return [
         entity_to_output_item(entity, raw_text, output_position_mode=output_position_mode)
         for entity in sorted(entities, key=entity_sort_key)
     ]
-

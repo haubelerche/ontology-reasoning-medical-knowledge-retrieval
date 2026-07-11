@@ -69,6 +69,14 @@ class KnowledgeBase:
 
 def load_knowledge_base(config: dict[str, Any]) -> KnowledgeBase:
     paths = config.get("paths", {})
+    normalization = config.get("normalization", {})
+    require_kb = bool(normalization.get("require_kb", False))
+    if require_kb:
+        _require_paths(
+            paths,
+            ("icd_kb", "rxnorm_kb", "icd_aliases", "rxnorm_aliases"),
+            resource_name="knowledge base",
+        )
     kb = KnowledgeBase()
 
     for concept in _load_icd_concepts(paths.get("icd_kb")):
@@ -84,7 +92,30 @@ def load_knowledge_base(config: dict[str, Any]) -> KnowledgeBase:
 
     kb.icd_alias_to_codes = _build_icd_alias_index(kb.icd.values())
     kb.rxnorm_alias_to_codes = _build_rxnorm_alias_index(kb.rxnorm.values())
+    if require_kb and (not kb.icd or not kb.rxnorm):
+        raise RuntimeError(
+            "Required knowledge base is empty after loading: "
+            f"icd_concepts={len(kb.icd)} rxnorm_concepts={len(kb.rxnorm)}"
+        )
     return kb
+
+
+def _require_paths(
+    paths: dict[str, Any],
+    keys: tuple[str, ...],
+    *,
+    resource_name: str,
+) -> None:
+    missing = []
+    for key in keys:
+        value = paths.get(key)
+        if not value or not Path(value).is_file():
+            missing.append(f"{key}={value!r}")
+    if missing:
+        raise FileNotFoundError(
+            f"Required {resource_name} files are missing: {', '.join(missing)}. "
+            "Install the kb_20260710_v001 release payload into the repository root."
+        )
 
 
 def _load_icd_concepts(path_value: str | None) -> list[ICDConcept]:
@@ -196,7 +227,7 @@ def _coerce_aliases(value: Any) -> list[str]:
     if value is None:
         return []
     if isinstance(value, list):
-        return [_str(item) for item in value if _str(item)]
+        return [alias for item in value if (alias := _str(item))]
     if isinstance(value, str):
         stripped = value.strip()
         if not stripped:
@@ -204,10 +235,10 @@ def _coerce_aliases(value: Any) -> list[str]:
         if stripped.startswith("["):
             try:
                 parsed = json.loads(stripped)
-                if isinstance(parsed, list):
-                    return [_str(item) for item in parsed if _str(item)]
             except json.JSONDecodeError:
-                pass
+                parsed = None
+            if isinstance(parsed, list):
+                return [alias for item in parsed if (alias := _str(item))]
         return [part.strip() for part in stripped.split("|") if part.strip()]
     return [_str(value)]
 
@@ -240,4 +271,3 @@ def _unique_nonempty(values: Iterable[str]) -> list[str]:
             result.append(text)
             seen.add(text)
     return result
-

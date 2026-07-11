@@ -1,72 +1,473 @@
-Bài 2 - Ontological Reasoning in Medical Knowledge Retrieval
-Bài toán yêu cầu xây dựng hệ thống AI xử lý văn bản y khoa tự do - ghi chú bác sĩ, giấy xuất viện, kết quả xét nghiệm, hồ sơ EHR - để phát hiện và chuẩn hóa các khái niệm y tế xuất hiện trong văn bản. Hệ thống cần xác định loại khái niệm (triệu chứng, kết quả xét nghiệm, bệnh, thuốc, thông tin bệnh nhân), ánh xạ bệnh với chuẩn ICD-10 và thuốc với chuẩn RxNorm, đồng thời suy luận mối liên hệ ngữ cảnh (phủ định, người nhà, tiền sử) cũng như quan hệ giữa các khái niệm. Đây là bài toán nền tảng cho chuyển đổi số y tế, giúp dữ liệu lâm sàng phi cấu trúc có thể liên thông và khai thác trên quy mô lớn cho chẩn đoán, nghiên cứu dịch tễ và các ứng dụng AI y khoa.
+# Bài 2: Ontological Reasoning in Medical Knowledge Retrieval
 
-1. Tổng quan
-Bài toán tập trung vào việc sử dụng những giải pháp NLP, LLM hay kết hợp agents xây dựng một hệ thống AI có khả năng thực hiện đồng thời: xác định và chuẩn hóa khái niệm y tế chuyên môn và suy luận ontology (Ontological Reasoning) trên dữ liệu y khoa dạng văn bản tự do (free-form clinical text) nhằm xác định quan hệ giữa các khái niệm y tế trong một ngữ cảnh nhất định. Hệ thống AI được cung cấp các cơ sở tri thức y khoa là ICD và RxNorm. Nhiệm vụ của hệ thống là: phát hiện các khái niệm y tế và thông tin bệnh nhân xuất hiện trong văn bản, xác định loại khái niệm (bao gồm triệu chứng, kết quả xét nghiệm, bệnh và thuốc điều trị), thực hiện ánh xạ các khái niệm này với nguồn dữ liệu tương ứng và trả về danh sách các mã định danh phù hợp nhất cho từng khái niệm, và xác định các mối liên hệ giữa các khái niệm này trong đoạn văn. Bài toán cần xử lý hai nhóm giải pháp chính: xác định và chuẩn hóa khái niệm y tế, và suy luận mối liên hệ giữa các khái niệm đã được xác định.
+Bài toán yêu cầu xây dựng một hệ thống AI có khả năng xử lý văn bản y khoa tự do — chẳng hạn như ghi chú của bác sĩ, giấy xuất viện, kết quả xét nghiệm và hồ sơ sức khỏe điện tử (EHR) — nhằm phát hiện và chuẩn hóa các khái niệm y tế xuất hiện trong văn bản. Hệ thống cần xác định loại khái niệm, bao gồm triệu chứng, kết quả xét nghiệm, bệnh, thuốc và thông tin bệnh nhân; ánh xạ bệnh sang chuẩn ICD-10 và thuốc sang chuẩn RxNorm; đồng thời suy luận các thuộc tính ngữ cảnh như phủ định, liên quan đến người thân và tiền sử, cũng như quan hệ giữa các khái niệm.
 
-2. Bối cảnh
-Trong lĩnh vực y tế, dữ liệu lâm sàng và hồ sơ bệnh án thường được ghi nhận dưới nhiều định dạng và cách diễn đạt khác nhau, phụ thuộc vào cơ sở khám chữa bệnh, chuyên khoa, ngôn ngữ chuyên môn cũng như thói quen nhập liệu của nhân viên y tế. Để đảm bảo khả năng liên thông, thống nhất và khai thác dữ liệu trên quy mô lớn, nhiều hệ thống chuẩn y khoa đã được xây dựng như ICD, SNOMED CT, RxNorm, LOINC, UMLS,… cùng với danh mục dùng chung chứa thông tin bệnh nhân (patient database). Các chuẩn này đóng vai trò như một "ngôn ngữ chung" giúp đồng bộ dữ liệu giữa các bệnh viện, hệ thống bảo hiểm, nền tảng nghiên cứu và các ứng dụng trí tuệ nhân tạo trong y tế. Tuy nhiên, trong thực tế vận hành, phần lớn dữ liệu y khoa vẫn tồn tại dưới dạng văn bản tự do như ghi chú bác sĩ, mô tả triệu chứng, kết luận chẩn đoán hay báo cáo cận lâm sàng, nơi cùng một khái niệm có thể được diễn đạt theo nhiều cách khác nhau, sử dụng từ viết tắt, thuật ngữ địa phương hoặc chứa lỗi chính tả và cấu trúc không chuẩn hóa.
+Đây là bài toán nền tảng trong chuyển đổi số y tế, giúp dữ liệu lâm sàng phi cấu trúc có thể được liên thông và khai thác trên quy mô lớn để hỗ trợ chẩn đoán, nghiên cứu dịch tễ và phát triển các ứng dụng AI y khoa.
 
-Hiện nay, quá trình chuẩn hóa các khái niệm y tế từ văn bản tự do vẫn là một thách thức lớn đối với các hệ thống xử lý dữ liệu y khoa. Việc ánh xạ chính xác giữa biểu đạt ngôn ngữ tự nhiên và khái niệm chuẩn đòi hỏi mô hình phải hiểu được ngữ cảnh chuyên môn sâu, xử lý hiện tượng đa nghĩa, đồng nghĩa và các biến thể diễn đạt phức tạp trong tiếng nói lâm sàng. Đặc biệt, trong môi trường dữ liệu thực tế, văn bản thường ngắn gọn, thiếu cấu trúc, chứa nhiều ký hiệu chuyên ngành hoặc kết hợp đồng thời nhiều thông tin bệnh lý trong cùng một câu. Những khó khăn này làm hạn chế khả năng khai thác dữ liệu phục vụ hỗ trợ chẩn đoán, nghiên cứu dịch tễ, thống kê y tế và xây dựng các hệ thống AI y khoa quy mô lớn. Những hệ thống này nếu không thể kết nối được với chuẩn y tế đã tồn tại thì không thể hiệu quả. Vì vậy, bài toán đang trở thành một hướng nghiên cứu và ứng dụng quan trọng, đóng vai trò nền tảng cho quá trình chuyển đổi số và phát triển trí tuệ nhân tạo trong lĩnh vực chăm sóc sức khỏe.
+## 1. Tổng quan
 
-3. Mô tả bài toán
-3.1 Input
-Input của bài toán là một đoạn văn bản y khoa dạng tự do (free-form text). Input có thể tồn tại ở các dạng: kết quả khám lâm sàng, giấy xuất viện, ghi chú của bác sĩ, kết quả chẩn đoán hình ảnh, kết quả xét nghiệm, hồ sơ sức khỏe điện tử (EHR), hoặc các ghi chú lâm sàng khác.
-Dữ liệu đầu vào có thể chứa: thuật ngữ y khoa, viết tắt, thông tin bệnh nhân và nhiều loại khái niệm y tế khác nhau xuất hiện đồng thời trong cùng một văn bản.
-VD: "Bệnh nhân bị bệnh 1 tuần nay, ho đờm xanh, tức ngực, đau thượng vị, ợ hơi, được chẩn đoán mắc bệnh trào ngược dạ dày - thực quản."
-3.2 Output
-Output của bài toán là danh sách các khái niệm y tế được phát hiện trong văn bản cùng với nội dung khái niệm y tế được nhận diện, loại khái niệm y tế, danh sách các candidate mapping tương ứng và mối liên hệ giữa các khái niệm.
+Bài toán tập trung vào việc sử dụng các phương pháp xử lý ngôn ngữ tự nhiên (NLP), mô hình ngôn ngữ lớn (LLM) hoặc hệ thống đa tác tử (multi-agent) để xây dựng một hệ thống AI có khả năng đồng thời:
 
-Mỗi khái niệm y tế trong output bao gồm các trường sau:
+* Phát hiện và chuẩn hóa các khái niệm y tế chuyên môn.
+* Thực hiện suy luận bản thể (Ontological Reasoning) trên dữ liệu y khoa dạng văn bản tự do (free-form clinical text).
+* Xác định quan hệ giữa các khái niệm y tế trong một ngữ cảnh cụ thể.
 
-text: cụm từ trong input mà hệ thống xác định là một khái niệm y tế
-position: 1 list gồm 2 phần tử dạng số, để chỉ vị trí bắt đầu và kết thúc của cụm từ hoặc đoạn văn bản đã xác định phía trên trong input (mặc định vị trí tính từ 0 đến n - 1, trong đó n là độ dài đoạn văn bản input tính theo ký tự).
-type: loại khái niệm y tế, bao gồm 1 trong các nhãn như sau:
-TRIỆU_CHỨNG: Tên triệu chứng bệnh nhân mắc phải
-TÊN_XÉT_NGHIỆM: Tên xét nghiệm bệnh nhân thực hiện
-KẾT_QUẢ_XÉT_NGHIỆM: Kết quả xét nghiệm bệnh nhân thực hiện, bao gồm giá trị và đơn vị của xét nghiệm
-CHẨN_ĐOÁN: Tên chẩn đoán của bác sĩ về bệnh mà bệnh nhân mắc phải
-THUỐC: Tên thuốc mà bệnh nhân điều trị
-assertions: các mối liên hệ của khái niệm y khoa (ở đây chỉ giới hạn trong CHẨN_ĐOÁN, THUỐC và TRIỆU_CHỨNG) trong bối cảnh văn bản y khoa được cung cấp, được cung cấp dưới dạng 1 list bao gồm các chuỗi thể hiện mối liên hệ này. List này có tối đa 3 phần tử như sau:
-"isNegated": khái niệm bị phủ định trong văn bản (VD: "không ho")
-"isFamily": khái niệm có liên quan đến tình trạng của người nhà, họ hàng với bệnh nhân (VD: "bố bệnh nhân xuất hiện trường hợp đau bụng tương tự")
-"isHistorical": khái niệm có liên quan đến tiền sử bệnh nhân (VD: "có tiền sử hen suyễn")
-candidates: danh sách các candidate mapping mà hệ thống dự đoán. Các candidate này chỉ được xét trên các loại khái niệm là CHẨN_ĐOÁN và THUỐC. Mỗi phần tử trong danh sách là mã của chuẩn y tế tương ứng (mã ICD với bệnh, RxNorm với thuốc) của khái niệm.
-1 ví dụ của bài toán được thể hiện như sau:
+Hệ thống được cung cấp các cơ sở tri thức y khoa ICD-10 và RxNorm. Nhiệm vụ của hệ thống bao gồm:
 
-Input:
+* Phát hiện các khái niệm y tế và thông tin bệnh nhân xuất hiện trong văn bản.
+* Xác định loại của từng khái niệm, bao gồm triệu chứng, xét nghiệm, kết quả xét nghiệm, chẩn đoán và thuốc điều trị.
+* Ánh xạ các khái niệm với nguồn dữ liệu chuẩn tương ứng và trả về danh sách mã định danh phù hợp nhất.
+* Xác định các thuộc tính ngữ cảnh và mối liên hệ giữa các khái niệm trong văn bản.
 
-"Bệnh nhân nam 70 tuổi bị bệnh 1 tuần nay, ho đờm xanh, tức ngực, đau thượng vị, ợ hơi, được chẩn đoán mắc bệnh trào ngược dạ dày - thực quản. Bệnh nhân có tiền sử sử dụng Chlorpheniramine 0.4 MG/ML, Capsaicin 0.38 MG/ML, đã tiến hành tổng phân tích tế bào máu bằng máy lazer (tbm): WBC:14,43; NEUT% (Tỷ lệ % bạch cầu trung tính):76,4; LYPH% (Tỷ lệ bạch cầu lympho):12,8;"
+Bài toán gồm hai nhóm nhiệm vụ chính:
 
-Output bài toán bao gồm:
+1. Phát hiện và chuẩn hóa khái niệm y tế.
+2. Suy luận thuộc tính ngữ cảnh và mối liên hệ giữa các khái niệm đã được phát hiện.
 
-CHẨN_ĐOÁN: "bệnh trào ngược dạ dày - thực quản" - mã ICD bao gồm K21.0, K21.9
+## 2. Bối cảnh
 
-TRIỆU_CHỨNG: "ho đờm xanh", "tức ngực", "đau thượng vị", "ợ hơi"
+Trong lĩnh vực y tế, dữ liệu lâm sàng và hồ sơ bệnh án thường được ghi nhận dưới nhiều định dạng và cách diễn đạt khác nhau, phụ thuộc vào cơ sở khám, chữa bệnh, chuyên khoa, ngôn ngữ chuyên môn và thói quen nhập liệu của nhân viên y tế.
 
-TÊN_XÉT_NGHIỆM: "TWBC", "NEUT% (Tỷ lệ % bạch cầu trung tính)", "LYPH% (Tỷ lệ bạch cầu lympho)"
+Để bảo đảm khả năng liên thông, thống nhất và khai thác dữ liệu trên quy mô lớn, nhiều hệ thống chuẩn y khoa đã được xây dựng, chẳng hạn như ICD, SNOMED CT, RxNorm, LOINC và UMLS, cùng với các danh mục dùng chung chứa thông tin bệnh nhân. Các chuẩn này đóng vai trò như một “ngôn ngữ chung”, giúp đồng bộ dữ liệu giữa bệnh viện, hệ thống bảo hiểm, nền tảng nghiên cứu và các ứng dụng trí tuệ nhân tạo trong y tế.
 
-KẾT_QUẢ_XÉT_NGHIỆM: "14,43", "76,4", "12,8"
+Tuy nhiên, trong thực tế vận hành, phần lớn dữ liệu y khoa vẫn tồn tại dưới dạng văn bản tự do, chẳng hạn như ghi chú của bác sĩ, mô tả triệu chứng, kết luận chẩn đoán hoặc báo cáo cận lâm sàng. Trong các văn bản này, cùng một khái niệm có thể được diễn đạt theo nhiều cách khác nhau, sử dụng từ viết tắt, thuật ngữ địa phương, lỗi chính tả hoặc cấu trúc không chuẩn hóa.
 
-THUỐC: "Chlorpheniramine 0.4 MG/ML" - mã RxNorm 360047, "Capsaicin 0.38 MG/ML" - mã RxNorm 1660761; assertion: "isHistorical"
+Quá trình chuẩn hóa khái niệm y tế từ văn bản tự do vẫn là một thách thức lớn đối với các hệ thống xử lý dữ liệu y khoa. Việc ánh xạ chính xác giữa biểu đạt ngôn ngữ tự nhiên và khái niệm chuẩn đòi hỏi mô hình phải hiểu sâu ngữ cảnh chuyên môn, đồng thời xử lý được hiện tượng đa nghĩa, đồng nghĩa và các biến thể diễn đạt phức tạp trong ngôn ngữ lâm sàng.
 
-Lưu ý: Các giá trị liên quan đến thông tin cá nhân (tên, tuổi, địa chỉ, sđt) đều là những giá trị synthetic, không phải các thông tin người thật
+Trong dữ liệu thực tế, văn bản thường ngắn gọn, thiếu cấu trúc, chứa nhiều ký hiệu chuyên ngành hoặc kết hợp đồng thời nhiều thông tin bệnh lý trong cùng một câu. Những khó khăn này làm hạn chế khả năng khai thác dữ liệu để hỗ trợ chẩn đoán, nghiên cứu dịch tễ, thống kê y tế và xây dựng các hệ thống AI y khoa quy mô lớn. Nếu không thể kết nối với các chuẩn y tế hiện hành, các hệ thống này sẽ khó hoạt động hiệu quả.
 
-4. Dữ liệu bài toán
-Về CSDL chuẩn y tế cho candidate mapping: sử dụng chuẩn ICD-10 cho các loại bệnh và RxNorm cho các loại thuốc.
+Vì vậy, đây là một hướng nghiên cứu và ứng dụng quan trọng, đóng vai trò nền tảng trong quá trình chuyển đổi số và phát triển trí tuệ nhân tạo trong lĩnh vực chăm sóc sức khỏe.
 
-Các thí sinh sẽ được cung cấp 1 bộ dữ liệu như sau:
+## 3. Mô tả bài toán
 
-Tập test: bao gồm 100 bản ghi. Thí sinh sẽ được cung cấp tập test là 1 file test.zip. Trong file zip là 1 folder input bao gồm chỉ các file .txt có cấu trúc như sau:
+### 3.1. Đầu vào
 
+Đầu vào của bài toán là một đoạn văn bản y khoa dạng tự do (free-form text). Văn bản có thể thuộc một trong các dạng sau:
+
+* Kết quả khám lâm sàng.
+* Giấy xuất viện.
+* Ghi chú của bác sĩ.
+* Kết quả chẩn đoán hình ảnh.
+* Kết quả xét nghiệm.
+* Hồ sơ sức khỏe điện tử (EHR).
+* Các loại ghi chú lâm sàng khác.
+
+Dữ liệu đầu vào có thể đồng thời chứa thuật ngữ y khoa, từ viết tắt, thông tin bệnh nhân và nhiều loại khái niệm y tế khác nhau.
+
+Ví dụ:
+
+> “Bệnh nhân bị bệnh 1 tuần nay, ho đờm xanh, tức ngực, đau thượng vị, ợ hơi, được chẩn đoán mắc bệnh trào ngược dạ dày - thực quản.”
+
+### 3.2. Đầu ra
+
+Đầu ra của bài toán là danh sách các khái niệm y tế được phát hiện trong văn bản. Mỗi phần tử bao gồm nội dung khái niệm được nhận diện, loại khái niệm, vị trí xuất hiện, danh sách ứng viên ánh xạ và các thuộc tính ngữ cảnh tương ứng.
+
+Mỗi khái niệm y tế trong đầu ra gồm các trường sau:
+
+#### `text`
+
+Cụm từ trong văn bản đầu vào được hệ thống xác định là một khái niệm y tế.
+
+#### `position`
+
+Danh sách gồm hai số nguyên, biểu diễn vị trí bắt đầu và vị trí kết thúc của khái niệm trong văn bản đầu vào:
+
+```text
+[start, end]
+```
+
+Chỉ số ký tự được tính từ 0. Theo các ví dụ đầu ra, `end` được hiểu là chỉ số kết thúc không bao gồm ký tự tại vị trí đó, tương đương quy ước lát cắt `[start, end)`.
+
+#### `type`
+
+Loại khái niệm y tế, thuộc một trong các nhãn sau:
+
+* `TRIỆU_CHỨNG`: Tên triệu chứng mà bệnh nhân mắc phải.
+* `TÊN_XÉT_NGHIỆM`: Tên xét nghiệm mà bệnh nhân thực hiện.
+* `KẾT_QUẢ_XÉT_NGHIỆM`: Kết quả xét nghiệm, bao gồm giá trị và đơn vị đo nếu có.
+* `CHẨN_ĐOÁN`: Tên chẩn đoán của bác sĩ về bệnh mà bệnh nhân mắc phải.
+* `THUỐC`: Tên thuốc được sử dụng để điều trị cho bệnh nhân.
+
+#### `assertions`
+
+Danh sách các thuộc tính ngữ cảnh của khái niệm. Trường này chỉ áp dụng cho các loại `CHẨN_ĐOÁN`, `THUỐC` và `TRIỆU_CHỨNG`.
+
+Danh sách có tối đa ba phần tử:
+
+* `"isNegated"`: Khái niệm bị phủ định trong văn bản.
+  Ví dụ: “không ho”.
+* `"isFamily"`: Khái niệm liên quan đến tình trạng của người thân hoặc họ hàng của bệnh nhân.
+  Ví dụ: “bố bệnh nhân xuất hiện tình trạng đau bụng tương tự”.
+* `"isHistorical"`: Khái niệm liên quan đến tiền sử của bệnh nhân.
+  Ví dụ: “có tiền sử hen suyễn”.
+
+Nếu không có thuộc tính nào phù hợp, trường này là một danh sách rỗng:
+
+```json
+"assertions": []
+```
+
+#### `candidates`
+
+Danh sách các ứng viên ánh xạ mà hệ thống dự đoán. Trường này chỉ được đánh giá đối với các loại khái niệm sau:
+
+* `CHẨN_ĐOÁN`: Mỗi phần tử là một mã ICD-10.
+* `THUỐC`: Mỗi phần tử là một mã RxNorm.
+
+Mỗi mã được biểu diễn dưới dạng chuỗi.
+
+### 3.3. Ví dụ minh họa
+
+#### Đầu vào
+
+> “Bệnh nhân nam 70 tuổi bị bệnh 1 tuần nay, ho đờm xanh, tức ngực, đau thượng vị, ợ hơi, được chẩn đoán mắc bệnh trào ngược dạ dày - thực quản. Bệnh nhân có tiền sử sử dụng Chlorpheniramine 0.4 MG/ML, Capsaicin 0.38 MG/ML, đã tiến hành tổng phân tích tế bào máu bằng máy laser (tbm): WBC: 14,43; NEUT% (Tỷ lệ % bạch cầu trung tính): 76,4; LYPH% (Tỷ lệ bạch cầu lympho): 12,8;”
+
+#### Các khái niệm cần nhận diện
+
+* `CHẨN_ĐOÁN`: “bệnh trào ngược dạ dày - thực quản”
+  Mã ICD-10: `K21.0`, `K21.9`.
+* `TRIỆU_CHỨNG`: “ho đờm xanh”, “tức ngực”, “đau thượng vị”, “ợ hơi”.
+* `TÊN_XÉT_NGHIỆM`: “WBC”, “NEUT% (Tỷ lệ % bạch cầu trung tính)”, “LYPH% (Tỷ lệ bạch cầu lympho)”.
+* `KẾT_QUẢ_XÉT_NGHIỆM`: “14,43”, “76,4”, “12,8”.
+* `THUỐC`:
+
+  * “Chlorpheniramine 0.4 MG/ML” — mã RxNorm `360047`.
+  * “Capsaicin 0.38 MG/ML” — mã RxNorm `1660761`.
+  * Assertion: `"isHistorical"`.
+
+**Lưu ý:** Các giá trị liên quan đến thông tin cá nhân như tên, tuổi, địa chỉ và số điện thoại đều là dữ liệu tổng hợp (synthetic), không phải thông tin của người thật.
+
+## 4. Dữ liệu bài toán
+
+### 4.1. Cơ sở dữ liệu chuẩn
+
+Các chuẩn y tế được sử dụng cho nhiệm vụ ánh xạ ứng viên gồm:
+
+* ICD-10 đối với bệnh và chẩn đoán.
+* RxNorm đối với thuốc.
+
+### 4.2. Tập kiểm thử
+
+Thí sinh được cung cấp một tập kiểm thử gồm 100 bản ghi trong tệp `test.zip`.
+
+Sau khi giải nén, cấu trúc thư mục như sau:
+
+```text
 test/
 └── input/
     ├── 1.txt      # Văn bản đầu vào của bản ghi 1
     ├── 2.txt      # Văn bản đầu vào của bản ghi 2
     ├── …
     └── 100.txt
-Các file .txt là các văn bản dạng free-form text làm input của bài toán. Lưu ý: các văn bản free-form text đều chứa nhiều hơn 1 khải niệm.
+```
 
-Với mỗi file .txt, thí sinh cần trả về 1 output là file .json tương ứng, mỗi file là 1 list các dictionary với các trường thể hiện dạng list dictionary của danh sách các khái niệm y tế mang các thông in output (chi tiết sẽ được nêu ví dụ tại phần 5a).
+Mỗi tệp `.txt` chứa một văn bản y khoa dạng tự do và có nhiều hơn một khái niệm y tế.
 
-Các thí sinh cần sử dụng các giải pháp nằm ngoài lời giải chính để tạo thêm dữ liệu nhằm huấn luyện mô hình.
+Với mỗi tệp đầu vào `.txt`, thí sinh cần tạo một tệp đầu ra `.json` tương ứng. Mỗi tệp JSON là một danh sách các đối tượng, trong đó mỗi đối tượng biểu diễn một khái niệm y tế và chứa các trường đã mô tả ở Mục 3.2.
+
+Thí sinh cần sử dụng các giải pháp bổ trợ ngoài pipeline chính để tạo thêm dữ liệu phục vụ huấn luyện mô hình.
+
+## 5. Đề bài và quy định
+
+### 5.1. Thể thức vòng 1
+
+Ở vòng 1, thí sinh nộp kết quả dự đoán dưới dạng các tệp JSON theo đúng định dạng do Ban Tổ chức (BTC) quy định.
+
+Tệp nộp là `output.zip`. Sau khi giải nén, cấu trúc thư mục phải như sau:
+
+```text
+output/
+├── 1.json         # Nhãn dự đoán của bản ghi 1
+├── 2.json         # Nhãn dự đoán của bản ghi 2
+├── …
+└── 100.json
+```
+
+### 5.2. Yêu cầu nộp mã nguồn
+
+Trước khi vòng 1 kết thúc, BTC sẽ yêu cầu khoảng 15 đội có thứ hạng cao nhất gửi mã nguồn để tái dựng hệ thống và đánh giá trên tập kiểm thử riêng tư (private test). Quy định này nhằm ngăn chặn việc gian lận bằng cách nộp đầu ra được hard-code theo tập đầu vào đã cung cấp.
+
+Mã nguồn cần bao gồm:
+
+* Toàn bộ mã xử lý dữ liệu, huấn luyện và suy luận.
+* Dữ liệu mà nhóm sử dụng.
+* Trọng số mô hình.
+* Một tệp `README` hướng dẫn cài đặt và chạy hệ thống.
+
+Nếu BTC không thể cài đặt hoặc chạy mã nguồn của một đội, đội đó sẽ được liên hệ để hỗ trợ trong một khoảng thời gian nhất định. Nếu đội không thể hỗ trợ kịp thời, đội có thể bị loại.
+
+### 5.3. Ví dụ đầu vào và đầu ra vòng 1
+
+#### Đầu vào
+
+```text
+Danh sách thuốc trước nhập viện chính xác và đầy đủ. 1. amlodipine 10 mg po daily 2. aspirin 81 mg po daily 3. metoprolol succinate xl 50 mg po daily 4. guaifenesin ml po q6h:prn điều trị ho 5. nystatin oral suspension 5 ml po qid:prn điều trị đau nhức 6. acetaminophen 325-650 mg po q6h:prn điều trị sốt đau 7. pravastatin 40 mg po daily 8. docusate sodium 100 mg po bid điều trị táo bón 9. senna 8.6 mg po bid:prn điều trị táo bón 10. clonazepam 0.5 mg po qam:prn điều trị lo âu 11. clonazepam 1.5 mg po qhs điều trị lo âu mất ngủ
+```
+
+#### Đầu ra
+
+```json
+[
+  {
+    "text": "amlodipine 10 mg po daily",
+    "type": "THUỐC",
+    "candidates": ["308135"],
+    "assertions": ["isHistorical"],
+    "position": [58, 83]
+  },
+  {
+    "text": "aspirin 81 mg po daily",
+    "type": "THUỐC",
+    "candidates": ["243670"],
+    "assertions": ["isHistorical"],
+    "position": [89, 111]
+  },
+  {
+    "text": "metoprolol succinate xl 50 mg po daily",
+    "type": "THUỐC",
+    "candidates": ["866436"],
+    "assertions": ["isHistorical"],
+    "position": [117, 155]
+  },
+  {
+    "text": "guaifenesin ml po q6h:prn",
+    "type": "THUỐC",
+    "candidates": ["392085"],
+    "assertions": ["isHistorical"],
+    "position": [161, 186]
+  },
+  {
+    "text": "ho",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [196, 198]
+  },
+  {
+    "text": "nystatin oral suspension 5 ml po qid:prn",
+    "type": "THUỐC",
+    "candidates": ["7597"],
+    "assertions": ["isHistorical"],
+    "position": [204, 244]
+  },
+  {
+    "text": "đau nhức",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [254, 262]
+  },
+  {
+    "text": "acetaminophen 325-650 mg po q6h:prn",
+    "type": "THUỐC",
+    "candidates": ["313782"],
+    "assertions": ["isHistorical"],
+    "position": [268, 303]
+  },
+  {
+    "text": "sốt đau",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [313, 320]
+  },
+  {
+    "text": "pravastatin 40 mg po daily",
+    "type": "THUỐC",
+    "candidates": ["904475"],
+    "assertions": ["isHistorical"],
+    "position": [326, 352]
+  },
+  {
+    "text": "docusate sodium 100 mg po bid",
+    "type": "THUỐC",
+    "candidates": ["1099279"],
+    "assertions": ["isHistorical"],
+    "position": [358, 387]
+  },
+  {
+    "text": "táo bón",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [397, 404]
+  },
+  {
+    "text": "senna 8.6 mg po bid:prn",
+    "type": "THUỐC",
+    "candidates": ["312935"],
+    "assertions": ["isHistorical"],
+    "position": [410, 433]
+  },
+  {
+    "text": "táo bón",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [443, 450]
+  },
+  {
+    "text": "clonazepam 0.5 mg po qam:prn",
+    "type": "THUỐC",
+    "candidates": ["197527"],
+    "assertions": ["isHistorical"],
+    "position": [457, 485]
+  },
+  {
+    "text": "lo âu",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [495, 500]
+  },
+  {
+    "text": "clonazepam 1.5 mg po qhs",
+    "type": "THUỐC",
+    "candidates": ["197528"],
+    "assertions": ["isHistorical"],
+    "position": [507, 531]
+  },
+  {
+    "text": "lo âu",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [541, 546]
+  },
+  {
+    "text": "mất ngủ",
+    "type": "TRIỆU_CHỨNG",
+    "assertions": [],
+    "position": [547, 554]
+  }
+]
+```
+
+## 6. Chỉ số đánh giá
+
+Kết quả của thí sinh được đánh giá trên tập kiểm thử theo ba thành phần:
+
+1. **Nhận diện nội dung khái niệm:** sử dụng Word Error Rate (WER) trên trường `text`.
+2. **Xác định assertions:** sử dụng độ tương đồng Jaccard đối với các khái niệm bệnh, thuốc và triệu chứng; sau đó lấy trung bình để thu được `assertions_score`.
+3. **Xác định candidates:** sử dụng độ tương đồng Jaccard tương tự trường `assertions`, có áp dụng trọng số theo số lượng nhãn đúng.
+
+Điểm cuối cùng được tính như sau:
+
+[
+\text{final_score}
+==================
+
+0.3 \cdot \text{text_score}
++
+0.3 \cdot \text{assertions_score}
++
+0.4 \cdot \text{candidates_score}
+]
+
+### 6.1. Ký hiệu
+
+Với:
+
+* (i) là một mẫu trong tập kiểm thử.
+* (k) là một khái niệm trong mẫu (i).
+* (\operatorname{WER}(i)) là Word Error Rate của trường `text` trong mẫu (i).
+* (\operatorname{ground_truth}(k)) là tập nhãn đúng của khái niệm (k).
+* (\operatorname{prediction}(k)) là tập nhãn dự đoán của khái niệm (k).
+* (J_X(i)) là độ tương đồng Jaccard của mẫu (i) trên trường (X), trong đó (X) có thể là `assertions` hoặc `candidates`.
+
+### 6.2. Điểm nhận diện nội dung khái niệm
+
+[
+\text{text_score}
+=================
+
+\frac{
+\sum_{i \in \text{test}}
+\left(1-\operatorname{WER}(i)\right)
+}{
+\left|\text{test}\right|
+}
+]
+
+### 6.3. Điểm assertions
+
+[
+\text{assertions_score}
+=======================
+
+\frac{
+\sum_{i \in \text{test}}
+J_{\text{assertions}}(i)
+}{
+\left|\text{test}\right|
+}
+]
+
+### 6.4. Điểm candidates
+
+[
+\text{candidates_score}
+=======================
+
+\frac{
+\sum_{i \in \text{test}}
+J_{\text{candidates}}(i)
+\cdot
+\left(
+\sum_{k \in i}
+\left(
+\left|\operatorname{ground_truth}(k)\right| + 1
+\right)
+\right)
+}{
+\sum_{i \in \text{test}}
+\sum_{k \in i}
+\left(
+\left|\operatorname{ground_truth}(k)\right| + 1
+\right)
+}
+]
+
+### 6.5. Độ tương đồng Jaccard
+
+Đối với trường (X):
+
+[
+J_X(i)
+======
+
+\begin{cases}
+1, &
+\text{nếu }
+\left|\operatorname{ground_truth}_X(i)\right| = 0
+\text{ và }
+\left|\operatorname{prediction}_X(i)\right| = 0
+[6pt]
+0, &
+\text{nếu }
+\left|\operatorname{ground_truth}_X(i)\right| = 0
+\text{ và }
+\left|\operatorname{prediction}_X(i)\right| \ne 0
+[8pt]
+\dfrac{
+\left|
+\operatorname{ground_truth}_X(i)
+\cap
+\operatorname{prediction}_X(i)
+\right|
+}{
+\left|
+\operatorname{ground_truth}_X(i)
+\cup
+\operatorname{prediction}_X(i)
+\right|
+},
+&
+\text{trong các trường hợp còn lại.}
+\end{cases}
+]
+
+**Lưu ý:** Nếu hệ thống nhận diện đúng nội dung của khái niệm nhưng dự đoán sai loại — ví dụ dự đoán `CHẨN_ĐOÁN` trong khi nhãn đúng là `TRIỆU_CHỨNG` — khái niệm sẽ bị tính thành hai lỗi: thiếu một khái niệm đúng và tạo thêm một khái niệm sai. Cả hai trường hợp đều nhận 0 điểm ở cả ba thành phần đánh giá.
+
+## 7. Tài nguyên tính toán
+
+Thí sinh tự chuẩn bị tài nguyên tính toán.
+
+Đối với các giải pháp sử dụng LLM hoặc agent:
+
+* Chỉ được phép sử dụng mô hình tự triển khai (self-hosted).
+* Không được sử dụng API bên ngoài.
+* Mô hình tự triển khai có kích thước tối đa 9 tỷ tham số (9B parameters).

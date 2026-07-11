@@ -10,13 +10,19 @@ entity_extraction:
   use_dictionaries: true
   use_ner: false
   use_llm_fallback: false
+  max_alias_tokens: 8
+  min_alias_chars: 3
 
 normalization:
+  require_kb: true
+  require_lexical_index: true
   use_exact_alias: true
   use_fuzzy: true
   use_bm25: true
   use_dense: false
   use_cross_encoder: false
+  lexical_retrieval_k: 25
+  icd_top_k: 1
 
 assertion:
   use_rules: true
