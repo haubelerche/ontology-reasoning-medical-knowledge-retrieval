@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from medical_kb_reasoning.constants import ENTITY_DIAGNOSIS, ENTITY_DRUG
@@ -12,14 +13,22 @@ from medical_kb_reasoning.utils.text import normalize_for_match
 class OntologyReasoner:
     def __init__(self, config: dict[str, Any]):
         self.config = config
+        self.enabled = bool(config.get("ontology", {}).get("enable_reasoner", True))
         self.weight = float(config.get("ontology", {}).get("ontology_score_weight", 0.20))
+        self.audit_counts: Counter[str] = Counter()
 
     def rerank(self, entities: list[Entity], relations: list[InternalRelation]) -> None:
+        self.audit_counts["calls"] += 1
+        self.audit_counts["relations_received"] += len(relations)
+        if not self.enabled:
+            self.audit_counts["disabled_calls"] += 1
+            return
         for entity in entities:
             if entity.type not in {ENTITY_DIAGNOSIS, ENTITY_DRUG}:
                 continue
             adjusted = []
             for candidate in entity.candidates:
+                before = candidate.score
                 ontology_score = self._score_candidate(entity, candidate, relations)
                 candidate.evidence["ontology_score"] = ontology_score
                 candidate.evidence["pre_ontology_score"] = candidate.score
@@ -33,6 +42,11 @@ class OntologyReasoner:
                     ),
                 )
                 candidate.evidence["final_score"] = candidate.score
+                self.audit_counts["candidates_seen"] += 1
+                if ontology_score > 0:
+                    self.audit_counts["nonzero_ontology_score"] += 1
+                if candidate.score != before:
+                    self.audit_counts["candidates_adjusted"] += 1
                 adjusted.append(candidate)
             entity.candidates = sorted(adjusted, key=lambda item: (-item.score, item.code))
 

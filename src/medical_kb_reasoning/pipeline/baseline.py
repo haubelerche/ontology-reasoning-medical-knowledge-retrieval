@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
@@ -14,15 +14,23 @@ from medical_kb_reasoning.config import config_get, load_config
 from medical_kb_reasoning.extraction import (
     BaselineExtractor,
     ClinicalSectionParser,
+    EntityVerifier,
     LlamaCppExtractor,
+    cleanup_entity_boundaries,
     merge_candidates,
+    reconcile_entity_types,
     refine_entities,
+    suppress_nonclinical_entities,
 )
 from medical_kb_reasoning.io.records import load_records, write_json
 from medical_kb_reasoning.normalization import BaselineMapper, KnowledgeBase, load_knowledge_base
 from medical_kb_reasoning.ontology import OntologyReasoner, build_relation_graph
 from medical_kb_reasoning.schemas import Entity, Record
-from medical_kb_reasoning.validation import ValidationError, entities_to_output_items, validate_output_items
+from medical_kb_reasoning.validation import (
+    ValidationError,
+    entities_to_output_items,
+    validate_output_items,
+)
 
 
 @dataclass
@@ -38,6 +46,9 @@ class RunResult:
     llm_stats: dict[str, int] = field(default_factory=dict)
     refinement_stats: dict[str, int] = field(default_factory=dict)
     section_type_counts: dict[str, int] = field(default_factory=dict)
+    candidate_mapping_stats: dict[str, int] = field(default_factory=dict)
+    ontology_stats: dict[str, int] = field(default_factory=dict)
+    trace_files: int = 0
 
     def audit_summary(self) -> str:
         parts = [
@@ -78,6 +89,21 @@ class RunResult:
                     for key in sorted(self.section_type_counts)
                 )
             )
+        if self.candidate_mapping_stats:
+            parts.append(
+                "candidate_mapping="
+                + ",".join(
+                    f"{_ascii_audit_key(key)}:{self.candidate_mapping_stats[key]}"
+                    for key in sorted(self.candidate_mapping_stats)
+                )
+            )
+        if self.ontology_stats:
+            parts.append(
+                "ontology="
+                + ",".join(
+                    f"{key}:{self.ontology_stats[key]}" for key in sorted(self.ontology_stats)
+                )
+            )
         return " ".join(parts)
 
 
@@ -93,6 +119,7 @@ class BaselinePipeline:
             self.llm_extractor.healthcheck()
         self.mapper = BaselineMapper(self.kb, config)
         self.assertions = AssertionRuleEngine(config)
+        self.entity_verifier = EntityVerifier(self.kb, config)
         self.reasoner = OntologyReasoner(config)
         self.section_parser = ClinicalSectionParser()
         self.source_counts: dict[str, int] = {}
@@ -105,6 +132,10 @@ class BaselinePipeline:
         return cls(load_config(config_path))
 
     def process_record(self, record: Record) -> list[dict]:
+        output_items, _ = self._process_record_with_trace(record)
+        return output_items
+
+    def _process_record_with_trace(self, record: Record) -> tuple[list[dict], list[dict]]:
         sections = self.section_parser.parse(record.text)
         candidates = self.extractor.extract(record)
         if self.llm_extractor is not None:
@@ -112,14 +143,47 @@ class BaselinePipeline:
         entities = merge_candidates(
             candidates,
             record.text,
-            overlap_iou_threshold=float(config_get(self.config, "entity_extraction.merge_overlap_iou", 0.5)),
+            overlap_iou_threshold=float(
+                config_get(self.config, "entity_extraction.merge_overlap_iou", 0.5)
+            ),
         )
+        quality_stats: dict[str, int] = {}
+        quality_stages = list(
+            config_get(self.config, "entity_extraction.quality_stages", []) or []
+        )
+        for stage in quality_stages:
+            if stage == "boundary":
+                entities, stage_stats = cleanup_entity_boundaries(entities, record.text)
+            elif stage == "suppression":
+                entities, stage_stats = suppress_nonclinical_entities(entities, record.text)
+            elif stage == "type":
+                entities, stage_stats = reconcile_entity_types(
+                    entities,
+                    record.text,
+                    self.kb,
+                    sections,
+                )
+            else:
+                raise ValueError(f"Unsupported entity_extraction.quality_stages value: {stage}")
+            for key, value in stage_stats.items():
+                quality_stats[f"quality/{stage}/{key}"] = (
+                    quality_stats.get(f"quality/{stage}/{key}", 0) + value
+                )
         entities, refinement_stats = refine_entities(
             entities,
             record.text,
             self.kb,
             sections,
         )
+        entities, verification_stats = self.entity_verifier.apply(
+            entities,
+            record.text,
+            sections,
+        )
+        refinement_stats.update(
+            {f"verification/{key}": value for key, value in verification_stats.items()}
+        )
+        refinement_stats = {**quality_stats, **refinement_stats}
         with self._audit_lock:
             for key, value in refinement_stats.items():
                 self.refinement_counts[key] = self.refinement_counts.get(key, 0) + value
@@ -137,24 +201,39 @@ class BaselinePipeline:
         self.reasoner.rerank(entities, relations)
         # Rebuild mapping relations after ontology scores are updated for trace consistency.
         relations = build_relation_graph(entities, record.text)
+        trace_items = [_entity_trace(entity) for entity in entities]
         output_items = self._to_output(record, entities)
         self._validate(record, output_items)
-        return output_items
+        return output_items, trace_items
 
-    def run_batch(self, input_dir: str | Path, output_dir: str | Path) -> RunResult:
+    def run_batch(
+        self,
+        input_dir: str | Path,
+        output_dir: str | Path,
+        trace_dir: str | Path | None = None,
+    ) -> RunResult:
         result = RunResult()
         started = perf_counter()
-        records = load_records(input_dir, encoding=str(config_get(self.config, "io.encoding", "utf-8")))
+        records = load_records(
+            input_dir,
+            encoding=str(config_get(self.config, "io.encoding", "utf-8")),
+        )
         output_root = Path(output_dir)
         output_root.mkdir(parents=True, exist_ok=True)
+        trace_root = Path(trace_dir) if trace_dir is not None else None
+        if trace_root is not None:
+            trace_root.mkdir(parents=True, exist_ok=True)
         fail_fast = bool(config_get(self.config, "runtime.fail_fast", True))
         workers = max(1, int(config_get(self.config, "runtime.workers", 1)))
 
-        def process(record: Record) -> tuple[Record, list[dict] | None, Exception | None]:
+        def process(
+            record: Record,
+        ) -> tuple[Record, list[dict] | None, list[dict] | None, Exception | None]:
             try:
-                return record, self.process_record(record), None
+                items, trace = self._process_record_with_trace(record)
+                return record, items, trace, None
             except Exception as exc:  # noqa: BLE001 - converted to a record-level result.
-                return record, None, exc
+                return record, None, None, exc
 
         if workers == 1:
             processed_records = map(process, records)
@@ -163,7 +242,7 @@ class BaselinePipeline:
             processed_records = executor.map(process, records)
 
         try:
-            for record, items, error in processed_records:
+            for record, items, trace, error in processed_records:
                 result.processed += 1
                 if error is not None:
                     message = f"{record.record_id}: {error}"
@@ -173,6 +252,10 @@ class BaselinePipeline:
                     continue
                 assert items is not None
                 write_json(output_root / f"{record.record_id}.json", items)
+                if trace_root is not None:
+                    assert trace is not None
+                    write_json(trace_root / f"{record.record_id}.json", trace)
+                    result.trace_files += 1
                 result.written += 1
                 result.total_entities += len(items)
                 for item in items:
@@ -194,13 +277,17 @@ class BaselinePipeline:
             result.llm_stats = dict(self.llm_extractor.stats)
         result.refinement_stats = dict(self.refinement_counts)
         result.section_type_counts = dict(self.section_type_counts)
+        result.candidate_mapping_stats = dict(self.mapper.audit_counts)
+        result.ontology_stats = dict(self.reasoner.audit_counts)
         return result
 
     def _to_output(self, record: Record, entities: list[Entity]) -> list[dict]:
         return entities_to_output_items(
             entities,
             record.text,
-            output_position_mode=str(config_get(self.config, "schema.output_position_mode", "end_exclusive")),
+            output_position_mode=str(
+                config_get(self.config, "schema.output_position_mode", "end_exclusive")
+            ),
         )
 
     def _validate(self, record: Record, items: list[dict]) -> None:
@@ -209,7 +296,9 @@ class BaselinePipeline:
             items,
             icd_codes=self.kb.icd_codes,
             rxnorm_codes=self.kb.rxnorm_codes,
-            output_position_mode=str(config_get(self.config, "schema.output_position_mode", "end_exclusive")),
+            output_position_mode=str(
+                config_get(self.config, "schema.output_position_mode", "end_exclusive")
+            ),
             strict_fields=bool(config_get(self.config, "schema.require_all_fields", True)),
         )
 
@@ -227,6 +316,32 @@ def _audit_type_label(entity_type: str) -> str:
 
 def _ascii_audit_key(value: str) -> str:
     return value.encode("ascii", "backslashreplace").decode("ascii")
+
+
+def _entity_trace(entity: Entity) -> dict:
+    decision = entity.evidence.get("candidate_decision")
+    if is_dataclass(decision):
+        decision = asdict(decision)
+    return {
+        "text": entity.text,
+        "position": [entity.start, entity.end],
+        "type": entity.type,
+        "confidence": entity.confidence,
+        "sources": list(entity.sources),
+        "section": entity.evidence.get("section_role", "narrative"),
+        "assertions": list(entity.assertions),
+        "candidate_decision": decision,
+        "candidates": [
+            {
+                "code": candidate.code,
+                "score": candidate.score,
+                "source": candidate.source,
+                "ontology_score": candidate.evidence.get("ontology_score"),
+                "pre_ontology_score": candidate.evidence.get("pre_ontology_score"),
+            }
+            for candidate in entity.candidates
+        ],
+    }
 
 
 def validate_output_directory(
@@ -256,7 +371,9 @@ def validate_output_directory(
                 items,
                 icd_codes=kb.icd_codes,
                 rxnorm_codes=kb.rxnorm_codes,
-                output_position_mode=str(config_get(config, "schema.output_position_mode", "end_exclusive")),
+                output_position_mode=str(
+                    config_get(config, "schema.output_position_mode", "end_exclusive")
+                ),
                 strict_fields=bool(config_get(config, "schema.require_all_fields", True)),
             )
             result.written += 1

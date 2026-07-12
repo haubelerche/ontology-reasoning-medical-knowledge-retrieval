@@ -130,6 +130,8 @@ def _detect_for_entity(
 
     assertions = []
     is_negated = _negation_applies(before_norm) or _contains_phrase(after_norm, ["âm tính"])
+    if entity.type == ENTITY_DRUG and _drug_is_present_despite_negation_cue(before_norm):
+        is_negated = False
     if is_negated:
         assertions.append(ASSERTION_NEGATED)
 
@@ -142,10 +144,17 @@ def _detect_for_entity(
         or _contains_phrase(after_norm, AFTER_HISTORICAL_CUES)
         or inherited_history
     )
-    if _contains_phrase(before_norm, ["tiền sử gia đình"]) or section == ROLE_FAMILY_HISTORY:
+    family_history_context = (
+        _contains_phrase(before_norm, ["tiền sử gia đình"])
+        or section == ROLE_FAMILY_HISTORY
+    )
+    if family_history_context:
         has_family = True
-        has_history = True
-    if _contains_phrase(before_norm, ["từng bị"]):
+        # The public contract defines isHistorical as the patient's own history.
+        # A relative's condition is represented by isFamily unless an independent
+        # patient-history cue applies to a different occurrence.
+        has_history = False
+    if _contains_phrase(before_norm, ["từng bị"]) and not family_history_context:
         has_history = True
     if _nearest_current_cue_is_later(before_norm):
         has_history = False
@@ -170,6 +179,20 @@ def _detect_for_entity(
     if has_history and not _nearest_current_cue_is_later(before_norm):
         assertions.append(ASSERTION_HISTORICAL)
     return assertions
+
+
+def _drug_is_present_despite_negation_cue(before_norm: str) -> bool:
+    """Distinguish negated drug use from intolerance or lack of response."""
+
+    scope = before_norm[-80:]
+    return bool(
+        re.search(
+            r"(?:khong|chua)\s+(?:dung nap|dap ung|cai thien|co tac dung)"
+            r"(?:\s+voi|\s+do)?(?:\s+\w+){0,4}\s*$",
+            scope,
+            flags=re.UNICODE,
+        )
+    )
 
 
 def _contains_phrase(normalized_scope: str, cues: list[str]) -> bool:
