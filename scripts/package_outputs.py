@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import zipfile
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from medical_kb_reasoning.provenance import write_submission_zip
 
 
 def parse_args() -> argparse.Namespace:
@@ -28,12 +34,7 @@ def main() -> int:
         if not isinstance(data, list):
             raise SystemExit(f"Output must be a JSON list: {record_id}.json")
 
-    archive_path = Path(args.archive)
-    archive_path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for record_id in sorted(expected, key=_numeric_sort_key):
-            path = output_files[record_id]
-            archive.write(path, arcname=f"output/{path.name}")
+    archive_path = write_submission_zip(args.archive, output_files)
 
     with zipfile.ZipFile(archive_path) as archive:
         names = archive.namelist()

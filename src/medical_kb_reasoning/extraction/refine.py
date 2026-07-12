@@ -30,6 +30,335 @@ from medical_kb_reasoning.extraction.sections import (
 )
 
 
+BOUNDARY_TRAILING_RE = re.compile(r"(?:\s|:|\*)+$")
+BOUNDARY_LEADING_RE = re.compile(r"^(?:\s|\*)+")
+METADATA_SYMPTOM_PREFIXES = (
+    "thoi diem khoi phat trieu chung",
+    "thoi gian",
+    "tan suat",
+    "vi tri",
+    "muc do nghiem trong",
+    "muc do",
+    "chieu xa",
+    "cac yeu to lam nang them",
+    "cac yeu to lam giam",
+    "yeu to lam nang them",
+    "yeu to lam giam",
+    "trieu chung lien quan",
+    "tinh trang luc vao vien",
+    "tinh trang luc vao",
+    "dieu tri tai benh vien",
+)
+METADATA_SYMPTOM_VALUES = {
+    "hom qua",
+    "hom nay",
+    "ben trai",
+    "ben phai",
+    "lien tuc",
+    "an uong",
+    "noi soi",
+}
+CLINICAL_METADATA_VALUE_PREFIXES = (
+    "dau",
+    "kho tho",
+    "ho",
+    "sot",
+    "non",
+    "buon non",
+    "yeu",
+    "met",
+    "phu",
+    "ngat",
+    "chong mat",
+    "tieu chay",
+    "tao bon",
+    "danh trong nguc",
+    "xuat huyet",
+    "kho nuot",
+)
+GENERIC_DIAGNOSIS_VALUES = {
+    "benh",
+    "benh ly",
+    "chan doan",
+    "cac benh ly",
+    "benh noi khoa",
+}
+TEMPORAL_ONLY_RE = re.compile(
+    r"^(?:hom qua|hom nay|hom kia|(?:\d+|mot|vai)\s+"
+    r"(?:gio|ngay|tuan|thang|nam)(?:\s+(?:truoc|qua|nay))?)$"
+)
+LAB_NAME_VALUE_RE = re.compile(
+    r"^(?P<name>[^:;\d]{2,}?)\s*:?[ \t]+"
+    r"(?P<value>[<>]?\s*[+-]?\d+(?:[,.]\d+)?(?:\s*[A-Za-z%/]+)?)$"
+)
+
+
+def cleanup_entity_boundaries(
+    entities: list[Entity],
+    raw_text: str,
+) -> tuple[list[Entity], dict[str, int]]:
+    """Trim presentation-only Markdown/delimiters without changing entity semantics."""
+
+    audit: Counter[str] = Counter()
+    for entity in entities:
+        original_start, original_end, original_text = entity.start, entity.end, entity.text
+        leading = BOUNDARY_LEADING_RE.match(entity.text)
+        trailing = BOUNDARY_TRAILING_RE.search(entity.text)
+        start_delta = leading.end() if leading else 0
+        end_delta = len(entity.text) - (trailing.start() if trailing else len(entity.text))
+        new_start = entity.start + start_delta
+        new_end = entity.end - end_delta
+        if new_start >= new_end:
+            continue
+        if new_start == entity.start and new_end == entity.end:
+            continue
+        entity.start = new_start
+        entity.end = new_end
+        entity.text = raw_text[new_start:new_end]
+        entity.validate_span(raw_text)
+        _record_quality_rule(
+            entity,
+            stage="boundary",
+            rule="trim_markdown_and_trailing_delimiters",
+            before={
+                "text": original_text,
+                "position": [original_start, original_end],
+            },
+        )
+        audit["boundary_trimmed"] += 1
+    return entities, dict(audit)
+
+
+def suppress_nonclinical_entities(
+    entities: list[Entity],
+    raw_text: str,
+) -> tuple[list[Entity], dict[str, int]]:
+    """Remove high-confidence template metadata and generic non-clinical mentions."""
+
+    audit: Counter[str] = Counter()
+    kept: list[Entity] = []
+    for entity in entities:
+        if entity.type == ENTITY_SYMPTOM and _trim_metadata_clinical_value(entity, raw_text):
+            audit["metadata_value_trimmed"] += 1
+        normalized = normalize_for_match(entity.text, fold_diacritics=True).strip(" :*.-")
+        rule = ""
+        if entity.type == ENTITY_DIAGNOSIS and normalized in GENERIC_DIAGNOSIS_VALUES:
+            rule = "generic_diagnosis"
+        elif entity.type == ENTITY_SYMPTOM:
+            if any(
+                normalized == prefix
+                or re.match(rf"^{re.escape(prefix)}(?:\s*:|:|\s)", normalized)
+                for prefix in METADATA_SYMPTOM_PREFIXES
+            ):
+                rule = "template_metadata"
+            elif normalized in METADATA_SYMPTOM_VALUES or TEMPORAL_ONLY_RE.fullmatch(normalized):
+                rule = "standalone_descriptor"
+            elif re.fullmatch(
+                r"tang dan trong (?:vai|\d+) (?:ngay|tuan|thang|nam) qua",
+                normalized,
+            ):
+                rule = "course_descriptor"
+            elif re.fullmatch(r"tung dot(?:,? khoang .+)?", normalized):
+                rule = "frequency_descriptor"
+        if rule:
+            audit[f"suppressed_{rule}"] += 1
+            entity.evidence.setdefault("quality_rules", []).append(
+                {"stage": "suppression", "rule": rule}
+            )
+            continue
+        kept.append(entity)
+    return kept, dict(audit)
+
+
+def _trim_metadata_clinical_value(entity: Entity, raw_text: str) -> bool:
+    """Keep a clinical value after a template label instead of dropping the whole span."""
+
+    match = re.match(
+        r"^\s*(?:vị\s*trí|mức\s*độ(?:\s*nghiêm\s*trọng)?|tần\s*suất|"
+        r"triệu\s*chứng\s*liên\s*quan)\s*:\s*(?P<value>.+?)\s*$",
+        entity.text,
+        flags=re.IGNORECASE,
+    )
+    if match is None:
+        return False
+    value = match.group("value").strip(" :*.-")
+    normalized = normalize_for_match(value, fold_diacritics=True)
+    if not any(
+        normalized == prefix or normalized.startswith(f"{prefix} ")
+        for prefix in CLINICAL_METADATA_VALUE_PREFIXES
+    ):
+        return False
+    local_start = entity.text.find(value, match.start("value"))
+    if local_start < 0:
+        return False
+    original = {"text": entity.text, "position": [entity.start, entity.end]}
+    entity.start += local_start
+    entity.end = entity.start + len(value)
+    entity.text = raw_text[entity.start : entity.end]
+    entity.validate_span(raw_text)
+    _record_quality_rule(
+        entity,
+        stage="suppression",
+        rule="trim_template_label_keep_clinical_value",
+        before=original,
+    )
+    return True
+
+
+def reconcile_entity_types(
+    entities: list[Entity],
+    raw_text: str,
+    kb: KnowledgeBase,
+    sections: ClinicalSectionMap | None = None,
+) -> tuple[list[Entity], dict[str, int]]:
+    """Apply occurrence-aware type fixes and split independently verified concepts."""
+
+    sections = sections or ClinicalSectionParser().parse(raw_text)
+    audit: Counter[str] = Counter()
+    reconciled: list[Entity] = []
+    for entity in entities:
+        role = sections.role_at(entity.start)
+        before_type = entity.type
+        if entity.type == ENTITY_SYMPTOM and role in {
+            ROLE_CHRONIC_DIAGNOSIS,
+            ROLE_DIAGNOSTIC_FINDING,
+        } and _has_icd_alias(entity.text, kb):
+            entity.type = ENTITY_DIAGNOSIS
+            audit["symptom_to_diagnosis"] += 1
+        elif entity.type == ENTITY_DIAGNOSIS and role == ROLE_CURRENT_SYMPTOM:
+            if not _has_explicit_diagnosis_cue(raw_text, entity.start):
+                entity.type = ENTITY_SYMPTOM
+                entity.candidates = []
+                audit["diagnosis_to_symptom"] += 1
+        elif entity.type == ENTITY_DIAGNOSIS and role not in {
+            ROLE_CHRONIC_DIAGNOSIS,
+            ROLE_FAMILY_HISTORY,
+        }:
+            medication_name = normalize_for_match(
+                parse_medication_mention(entity.text).name,
+                fold_diacritics=True,
+            )
+            if _is_rxnorm_name(medication_name, kb) and role != ROLE_LABORATORY:
+                entity.type = ENTITY_DRUG
+                audit["clinical_to_drug"] += 1
+        if entity.type != before_type:
+            _record_quality_rule(
+                entity,
+                stage="type",
+                rule=f"{before_type}_to_{entity.type}",
+                before={"type": before_type},
+            )
+
+        lab_split = _split_lab_name_value(entity, raw_text)
+        if lab_split:
+            reconciled.extend(lab_split)
+            audit["lab_name_value_split"] += 1
+            continue
+
+        diagnosis_split = _split_atomic_diagnosis(entity, raw_text, kb)
+        if diagnosis_split:
+            reconciled.extend(diagnosis_split)
+            audit["compound_diagnosis_split"] += 1
+            continue
+        reconciled.append(entity)
+    return _deduplicate(reconciled, audit), dict(audit)
+
+
+def _split_lab_name_value(entity: Entity, raw_text: str) -> list[Entity] | None:
+    if entity.type != ENTITY_LAB_RESULT:
+        return None
+    match = LAB_NAME_VALUE_RE.fullmatch(entity.text.strip())
+    if match is None:
+        return None
+    text_offset = len(entity.text) - len(entity.text.lstrip())
+    name_start = entity.start + text_offset + match.start("name")
+    name_end = entity.start + text_offset + match.end("name")
+    value_start = entity.start + text_offset + match.start("value")
+    value_end = entity.start + text_offset + match.end("value")
+    name = Entity(
+        text=raw_text[name_start:name_end],
+        start=name_start,
+        end=name_end,
+        type=ENTITY_LAB_NAME,
+        confidence=entity.confidence,
+        sources=sorted(set(entity.sources) | {"lab_name_value_split"}),
+        evidence=dict(entity.evidence),
+    )
+    result = Entity(
+        text=raw_text[value_start:value_end],
+        start=value_start,
+        end=value_end,
+        type=ENTITY_LAB_RESULT,
+        confidence=entity.confidence,
+        sources=sorted(set(entity.sources) | {"lab_name_value_split"}),
+        evidence=dict(entity.evidence),
+    )
+    for item in (name, result):
+        _record_quality_rule(
+            item,
+            stage="type",
+            rule="split_lab_name_and_value",
+            before={"text": entity.text, "position": [entity.start, entity.end]},
+        )
+        item.validate_span(raw_text)
+    return [name, result]
+
+
+def _split_atomic_diagnosis(
+    entity: Entity,
+    raw_text: str,
+    kb: KnowledgeBase,
+) -> list[Entity] | None:
+    if entity.type != ENTITY_DIAGNOSIS:
+        return None
+    matches = list(re.finditer(r"\s+(?:và|va)\s+", entity.text, flags=re.IGNORECASE))
+    if len(matches) != 1:
+        return None
+    separator = matches[0]
+    spans = ((0, separator.start()), (separator.end(), len(entity.text)))
+    pieces: list[Entity] = []
+    for local_start, local_end in spans:
+        while local_start < local_end and entity.text[local_start].isspace():
+            local_start += 1
+        while local_end > local_start and entity.text[local_end - 1].isspace():
+            local_end -= 1
+        text = entity.text[local_start:local_end]
+        if not text or not _has_icd_alias(text, kb):
+            return None
+        start, end = entity.start + local_start, entity.start + local_end
+        piece = Entity(
+            text=raw_text[start:end],
+            start=start,
+            end=end,
+            type=ENTITY_DIAGNOSIS,
+            assertions=list(entity.assertions),
+            confidence=entity.confidence,
+            sources=sorted(set(entity.sources) | {"compound_diagnosis_split"}),
+            evidence=dict(entity.evidence),
+        )
+        _record_quality_rule(
+            piece,
+            stage="type",
+            rule="split_verified_compound_diagnosis",
+            before={"text": entity.text, "position": [entity.start, entity.end]},
+        )
+        piece.validate_span(raw_text)
+        pieces.append(piece)
+    return pieces
+
+
+def _record_quality_rule(
+    entity: Entity,
+    *,
+    stage: str,
+    rule: str,
+    before: dict,
+) -> None:
+    entity.evidence.setdefault("quality_rules", []).append(
+        {"stage": stage, "rule": rule, "before": before}
+    )
+
+
 HEADING_PREFIXES = (
     "tien su benh",
     "tien su gia dinh",

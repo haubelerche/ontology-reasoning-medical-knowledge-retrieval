@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 import json
 from pathlib import Path
@@ -189,6 +191,18 @@ CURATED_RX_PATTERNS: tuple[tuple[str, str], ...] = (
 )
 
 
+@dataclass(frozen=True)
+class CandidateDecision:
+    baseline: tuple[str, ...]
+    proposed: tuple[str, ...]
+    selected: tuple[str, ...]
+    source: str
+    matched_alias: str = ""
+    tty: str = ""
+    modifier_conflicts: tuple[str, ...] = ()
+    override_reason: str = ""
+
+
 class BaselineMapper:
     def __init__(
         self,
@@ -201,38 +215,182 @@ class BaselineMapper:
         self.searcher = searcher or LexicalIndexSearcher.from_config(config)
         self.retrieval_k = int(config.get("normalization", {}).get("lexical_retrieval_k", 25))
         self.curated_icd_patterns, self.curated_rx_patterns = _load_curated_patterns(config)
+        self.audit_counts: Counter[str] = Counter()
 
-    def map_entities(self, entities: list[Entity]) -> None:
+    def map_entities(
+        self,
+        entities: list[Entity],
+        *,
+        candidate_policy: str | None = None,
+    ) -> None:
+        policy = candidate_policy or str(
+            self.config.get("normalization", {}).get("candidate_policy", "default")
+        )
+        if policy not in {"default", "preserve", "safe_recompute"}:
+            raise ValueError(f"Unsupported candidate policy: {policy}")
         for entity in entities:
+            supplied_baseline = list(entity.candidates)
+            if policy == "preserve":
+                if entity.type not in {ENTITY_DIAGNOSIS, ENTITY_DRUG}:
+                    entity.candidates = []
+                self._record_decision(
+                    entity,
+                    supplied_baseline,
+                    supplied_baseline,
+                    "policy_preserve",
+                )
+                continue
+            if policy == "safe_recompute":
+                self._map_entity_safely(entity, supplied_baseline)
+                continue
             if entity.type == ENTITY_DIAGNOSIS:
-                entity.candidates = self.map_icd(entity)
+                proposed = self.map_icd(entity)
+                entity.candidates = supplied_baseline or proposed
+                reason = "supplied_baseline" if supplied_baseline else "computed_baseline"
+                self._record_decision(entity, supplied_baseline, proposed, reason)
             elif entity.type == ENTITY_DRUG:
-                entity.candidates = self.map_rxnorm(entity)
+                baseline = supplied_baseline or self._map_rxnorm_baseline(entity)
+                baseline_verified = bool(
+                    baseline and self._rx_baseline_is_verified(entity, baseline)
+                )
+                verified = [] if baseline_verified else self._map_rxnorm_verified(entity)
+                if baseline_verified:
+                    entity.candidates = baseline
+                    reason = (
+                        "verified_supplied_baseline"
+                        if supplied_baseline
+                        else "verified_computed_baseline"
+                    )
+                elif verified:
+                    entity.candidates = verified
+                    reason = str(verified[0].evidence.get("override_reason", "verified_rxnorm"))
+                else:
+                    entity.candidates = baseline
+                    reason = "supplied_baseline" if supplied_baseline else "computed_baseline"
+                self._record_decision(entity, baseline, verified, reason)
             else:
                 entity.candidates = []
+
+    def _map_entity_safely(
+        self,
+        entity: Entity,
+        supplied_baseline: list[CandidateCode],
+    ) -> None:
+        if entity.type == ENTITY_DIAGNOSIS:
+            proposed = self._map_icd_safe(entity)
+            entity.candidates = proposed
+            self._record_decision(
+                entity,
+                supplied_baseline,
+                proposed,
+                "safe_recompute_icd",
+            )
+            return
+        if entity.type == ENTITY_DRUG:
+            if supplied_baseline and self._rx_baseline_is_verified(entity, supplied_baseline):
+                entity.candidates = supplied_baseline
+                self._record_decision(
+                    entity,
+                    supplied_baseline,
+                    supplied_baseline,
+                    "safe_verified_supplied_rxnorm",
+                )
+                return
+            verified = self._map_rxnorm_verified(entity)
+            entity.candidates = verified
+            self._record_decision(
+                entity,
+                supplied_baseline,
+                verified,
+                "safe_verified_rxnorm" if verified else "safe_empty_rxnorm",
+            )
+            return
+        entity.candidates = []
+
+    def _map_icd_safe(self, entity: Entity) -> list[CandidateCode]:
+        candidates = self.map_icd(entity)
+        safe: list[CandidateCode] = []
+        for candidate in candidates:
+            if not _icd_semantically_compatible(entity.text, candidate.code):
+                continue
+            if candidate.source == "curated_vi_clinical" and not _curated_icd_covers_mention(
+                entity.text,
+                candidate.code,
+                self.curated_icd_patterns,
+            ):
+                continue
+            if candidate.source == "fts5_bm25":
+                lexical_score = float(candidate.evidence.get("lexical_score", 0.0))
+                matched_alias = str(candidate.evidence.get("matched_alias", ""))
+                if lexical_score < 0.92 or not _normalized_full_match(
+                    entity.text,
+                    matched_alias,
+                ):
+                    continue
+            safe.append(candidate)
+        normalization = self.config.get("normalization", {})
+        return _select_dynamic_icd_candidates(
+            safe,
+            max_k=int(normalization.get("icd_dynamic_max_k", 2)),
+            ambiguity_margin=float(normalization.get("icd_dynamic_margin", 0.01)),
+        )
+
+    def _record_decision(
+        self,
+        entity: Entity,
+        baseline: list[CandidateCode],
+        proposed: list[CandidateCode],
+        reason: str,
+    ) -> None:
+        selected = tuple(item.code for item in entity.candidates)
+        decision = CandidateDecision(
+            baseline=tuple(item.code for item in baseline),
+            proposed=tuple(item.code for item in proposed),
+            selected=selected,
+            source=entity.candidates[0].source if entity.candidates else "",
+            matched_alias=(
+                str(entity.candidates[0].evidence.get("matched_alias", ""))
+                if entity.candidates
+                else ""
+            ),
+            tty=(str(entity.candidates[0].metadata.get("tty", "")) if entity.candidates else ""),
+            override_reason=reason,
+        )
+        entity.evidence["candidate_decision"] = decision
+        transition = "override" if decision.proposed and decision.selected != decision.baseline else "fallback"
+        self.audit_counts[f"{transition}/{reason}"] += 1
 
     def map_icd(self, entity: Entity) -> list[CandidateCode]:
         top_k = int(self.config.get("normalization", {}).get("icd_top_k", 3))
         scored: dict[str, CandidateCode] = {}
         queries = _entity_queries(entity)
-        mention_norms = [norm for query in queries for norm in _norm_variants(query)]
         exact_codes: set[str] = set()
+        direct_exact_codes: set[str] = set()
 
-        for alias_norm in mention_norms:
-            for code in self.kb.icd_alias_to_codes.get(alias_norm, set()):
-                exact_codes.add(code)
-                specificity = 1.0 if "." in code else 0.995
-                self._upsert(
-                    scored,
-                    self._icd_candidate(
-                        code,
-                        specificity,
-                        "exact_alias",
-                        {"exact": True, "specificity": specificity},
-                    ),
-                )
+        for query_index, query in enumerate(queries):
+            for alias_norm in _norm_variants(query):
+                for code in self.kb.icd_alias_to_codes.get(alias_norm, set()):
+                    exact_codes.add(code)
+                    if query_index == 0:
+                        direct_exact_codes.add(code)
+                    specificity = 1.0 if "." in code else 0.995
+                    score = specificity if query_index == 0 else min(0.92, specificity)
+                    self._upsert(
+                        scored,
+                        self._icd_candidate(
+                            code,
+                            score,
+                            "exact_alias",
+                            {
+                                "exact": True,
+                                "direct_mention": query_index == 0,
+                                "query": query,
+                                "specificity": specificity,
+                            },
+                        ),
+                    )
         curated_code = _curated_icd_code(entity.text, self.kb, self.curated_icd_patterns)
-        if not exact_codes and curated_code:
+        if not direct_exact_codes and curated_code:
             return [
                 self._icd_candidate(
                     curated_code,
@@ -243,14 +401,14 @@ class BaselineMapper:
             ]
 
         hits: list[IndexHit] = []
-        for query in queries:
+        for query_index, query in enumerate(queries):
             query_hits = self._retrieve("ICD10", query)
             hits.extend(query_hits)
             for hit in query_hits:
                 if hit.concept_id not in self.kb.icd:
                     continue
                 lexical_score, evidence = _best_alias_score(query, [hit.alias])
-                score = _retrieval_score(hit, lexical_score)
+                score = _retrieval_score(hit, lexical_score) - 0.08 * query_index
                 evidence.update(_hit_evidence(hit))
                 evidence["query"] = query
                 self._upsert(
@@ -270,6 +428,10 @@ class BaselineMapper:
         return _top_candidates(scored.values(), output_k)
 
     def map_rxnorm(self, entity: Entity) -> list[CandidateCode]:
+        verified = self._map_rxnorm_verified(entity)
+        return verified or self._map_rxnorm_baseline(entity)
+
+    def _map_rxnorm_baseline(self, entity: Entity) -> list[CandidateCode]:
         exact_top_k = int(self.config.get("normalization", {}).get("rxnorm_exact_top_k", 1))
         ambiguous_top_k = int(self.config.get("normalization", {}).get("rxnorm_ambiguous_top_k", 3))
         scored: dict[str, CandidateCode] = {}
@@ -339,6 +501,113 @@ class BaselineMapper:
 
         output_k = exact_top_k if exact_codes or mention.structured else ambiguous_top_k
         return _top_candidates(scored.values(), output_k)
+
+    def _map_rxnorm_verified(self, entity: Entity) -> list[CandidateCode]:
+        mention = parse_medication_mention(entity.text)
+        public_code = public_spec_code(mention)
+        if public_code and public_code in self.kb.rxnorm:
+            return [
+                self._rx_candidate(
+                    public_code,
+                    1.0,
+                    "public_spec",
+                    {"override_reason": "public_spec", "exact": True},
+                )
+            ]
+
+        name_norm = normalize_for_match(mention.name, fold_diacritics=True)
+        if not name_norm:
+            return []
+        queries = _verified_medication_queries(mention)
+        hits: dict[str, tuple[IndexHit, str]] = {}
+        for query in queries:
+            for hit in self._retrieve("RXNORM", query):
+                if hit.concept_id not in self.kb.rxnorm:
+                    continue
+                if hit.source != "official_normalized_name":
+                    continue
+                current = hits.get(hit.concept_id)
+                if current is None or hit.priority > current[0].priority:
+                    hits[hit.concept_id] = (hit, query)
+
+        ranked: list[tuple[tuple[int, int, int, int, str], IndexHit, str, str]] = []
+        for hit, query in hits.values():
+            concept = self.kb.rxnorm[hit.concept_id]
+            verification = _verify_rx_concept(mention, concept, query, hit.alias)
+            if verification is None:
+                continue
+            reason, exact_name, identity_match, structure_match = verification
+            tty = (concept.tty or "").upper()
+            if mention.structured:
+                tty_rank = 0 if tty == "SCD" else 1 if tty == "SBD" else 2
+            else:
+                tty_rank = 0 if tty in {"IN", "PIN", "MIN", "BN"} else 2
+            key = (-exact_name, -identity_match, -structure_match, tty_rank, concept.rxcui)
+            ranked.append((key, hit, query, reason))
+
+        if not ranked:
+            identity_fallbacks: list[tuple[int, str, IndexHit, str]] = []
+            for hit, query in hits.values():
+                concept = self.kb.rxnorm[hit.concept_id]
+                concept_name = normalize_for_match(concept.name, fold_diacritics=True)
+                tty = (concept.tty or "").upper()
+                if concept_name != name_norm or tty not in {"IN", "PIN", "MIN", "BN"}:
+                    continue
+                tty_rank = 0 if tty in {"IN", "PIN", "MIN"} else 1
+                identity_fallbacks.append((tty_rank, concept.rxcui, hit, query))
+            if not identity_fallbacks:
+                return []
+            _, _, hit, query = min(identity_fallbacks, key=lambda item: (item[0], item[1]))
+            return [
+                self._rx_candidate(
+                    hit.concept_id,
+                    0.98,
+                    "verified_rxnorm",
+                    {
+                        "override_reason": "canonical_identity_fallback",
+                        "matched_alias": hit.alias,
+                        "query": query,
+                        "alias_source": hit.source,
+                        "exact": True,
+                    },
+                )
+            ]
+        _, hit, query, reason = min(ranked, key=lambda item: item[0])
+        concept = self.kb.rxnorm[hit.concept_id]
+        return [
+            self._rx_candidate(
+                hit.concept_id,
+                1.0,
+                "verified_rxnorm",
+                {
+                    "override_reason": reason,
+                    "matched_alias": hit.alias,
+                    "query": query,
+                    "alias_source": hit.source,
+                    "exact": True,
+                },
+            )
+        ]
+
+    def _rx_baseline_is_verified(
+        self,
+        entity: Entity,
+        baseline: list[CandidateCode],
+    ) -> bool:
+        if len(baseline) != 1 or baseline[0].code not in self.kb.rxnorm:
+            return False
+        mention = parse_medication_mention(entity.text)
+        concept = self.kb.rxnorm[baseline[0].code]
+        if not mention.structured:
+            mention_name = normalize_for_match(mention.name, fold_diacritics=True)
+            concept_name = normalize_for_match(concept.name, fold_diacritics=True)
+            return concept_name == mention_name and (concept.tty or "").upper() in {
+                "IN",
+                "PIN",
+                "MIN",
+                "BN",
+            }
+        return _verify_rx_concept(mention, concept, concept.name, concept.name) is not None
 
     def _retrieve(self, system: CodeSystem, query: str) -> list[IndexHit]:
         if self.searcher is None or not self.config.get("normalization", {}).get("use_bm25", True):
@@ -410,15 +679,77 @@ def _curated_icd_code(
     patterns: tuple[tuple[str, str], ...],
 ) -> str | None:
     normalized = normalize_for_match(text, fold_diacritics=True)
+    matches: list[tuple[int, str, str]] = []
     for phrase, code in patterns:
         if not _phrase_boundary_match(normalized, phrase):
             continue
         if code in kb.icd:
-            return code
+            matches.append((len(phrase.split()), phrase, code))
+            continue
         parent = code.split(".", 1)[0]
         if parent in kb.icd:
-            return parent
-    return None
+            matches.append((len(phrase.split()), phrase, parent))
+    if not matches:
+        return None
+    return max(matches, key=lambda item: (item[0], item[1], item[2]))[2]
+
+
+def _curated_icd_covers_mention(
+    text: str,
+    code: str,
+    patterns: tuple[tuple[str, str], ...],
+) -> bool:
+    return any(
+        pattern_code == code and _normalized_full_match(text, phrase)
+        for phrase, pattern_code in patterns
+    )
+
+
+def _normalized_full_match(text: str, alias: str) -> bool:
+    mention = normalize_for_match(text, fold_diacritics=True).strip(" :*.-,()")
+    candidate = normalize_for_match(alias, fold_diacritics=True).strip(" :*.-,()")
+    if not mention or not candidate:
+        return False
+    if mention == candidate:
+        return True
+    removable_prefixes = ("benh ", "benh ly ", "hoi chung ")
+    mention_variants = {mention}
+    for prefix in removable_prefixes:
+        if mention.startswith(prefix):
+            mention_variants.add(mention[len(prefix) :])
+    removable_suffixes = (
+        " khong dac hieu",
+        " khong xac dinh",
+        " man tinh",
+        " cap tinh",
+    )
+    mention_variants.update(
+        value[: -len(suffix)]
+        for value in tuple(mention_variants)
+        for suffix in removable_suffixes
+        if value.endswith(suffix)
+    )
+    return candidate in mention_variants
+
+
+def _icd_semantically_compatible(text: str, code: str) -> bool:
+    normalized = normalize_for_match(text, fold_diacritics=True)
+    if re.search(r"(?:dai thao duong|tieu duong)\s+(?:type|loai)\s*1\b", normalized):
+        return code.startswith("E10")
+    if re.search(r"(?:dai thao duong|tieu duong)\s+(?:type|loai)\s*2\b", normalized):
+        return code.startswith("E11")
+    if (
+        "u lympho" in normalized
+        and "te bao b" in normalized
+        and "lon" in normalized
+        and "lan toa" in normalized
+    ):
+        return code.startswith("C83.3")
+    if "xo vua dong mach" in normalized and not any(
+        value in normalized for value in ("dong mach vanh", "tim mach", "mach vanh")
+    ):
+        return code.startswith("I70")
+    return True
 
 
 def _curated_rx_code(
@@ -501,6 +832,151 @@ def _best_alias_score(text: str, aliases: list[str]) -> tuple[float, dict[str, A
             best = score
             best_alias = alias
     return best, {"best_alias": best_alias, "lexical_score": best}
+
+
+def _verified_medication_queries(mention: MedicationMention) -> list[str]:
+    values = [mention.name]
+    if mention.name and mention.lower_strength:
+        values.insert(0, f"{mention.name} {mention.lower_strength}")
+    if mention.name and mention.strength:
+        spaced_strength = re.sub(r"(?<=\d)(?=[A-Za-z])", " ", mention.strength)
+        values.insert(0, f"{mention.name} {spaced_strength}")
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        normalized = normalize_for_match(value, fold_diacritics=True)
+        if normalized and normalized not in seen:
+            result.append(value)
+            seen.add(normalized)
+    return result
+
+
+def _verify_rx_concept(
+    mention: MedicationMention,
+    concept: RxNormConcept,
+    query: str,
+    alias: str,
+) -> tuple[str, int, int, int] | None:
+    name_norm = normalize_for_match(mention.name, fold_diacritics=True)
+    concept_name_norm = normalize_for_match(concept.name, fold_diacritics=True)
+    alias_norm = normalize_for_match(alias, fold_diacritics=True)
+    tty = (concept.tty or "").upper()
+    exact_name = int(concept_name_norm == name_norm or alias_norm == name_norm)
+
+    if not mention.structured:
+        if concept_name_norm != name_norm or tty not in {"IN", "PIN", "MIN", "BN"}:
+            return None
+        return "canonical_bare_name", 1, 1, 0
+
+    identity_values = [
+        normalize_for_match(value or "", fold_diacritics=True)
+        for value in (concept.ingredient, concept.brand)
+        if value
+    ]
+    brand_norm = normalize_for_match(concept.brand or "", fold_diacritics=True)
+    brand_parts = {
+        part.strip()
+        for part in re.split(r"[/+]", brand_norm)
+        if part.strip()
+    }
+    brand_match = any(part == name_norm for part in brand_parts)
+    identity_match = int(
+        brand_match
+        or any(
+            value == name_norm
+            or value in name_norm
+            or name_norm in value
+            for value in identity_values
+        )
+    )
+    if not identity_match:
+        return None
+
+    ingredient_parts = {
+        normalize_for_match(part, fold_diacritics=True)
+        for part in re.split(r"[/+]", concept.ingredient or "")
+        if part.strip()
+    }
+    if not brand_match and ingredient_parts and any(
+        part not in name_norm and name_norm not in part for part in ingredient_parts
+    ):
+        return None
+
+    mention_strengths = _strength_values(mention.lower_strength or mention.strength or "")
+    concept_strengths = _strength_values(concept.strength or concept.name)
+    if mention_strengths and not mention_strengths.issubset(concept_strengths):
+        return None
+    structure_match = int(bool(mention_strengths and concept_strengths))
+    if not structure_match:
+        return None
+
+    query_norm = normalize_for_match(query, fold_diacritics=True)
+    if query_norm not in alias_norm and alias_norm not in query_norm:
+        return None
+    if tty not in {"SCD", "SBD"}:
+        return None
+    if _route_conflict(mention, concept):
+        return None
+    if _dose_form_or_release_conflict(mention, concept):
+        return None
+    return "canonical_structured_match", exact_name, identity_match, structure_match
+
+
+def _strength_values(text: str) -> set[tuple[float, str]]:
+    values: set[tuple[float, str]] = set()
+    for match in re.finditer(
+        r"(\d+(?:[,.]\d+)?)\s*(mg/ml|mcg/ml|mg|mcg|g|ml|iu|%)\b",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        value = float(match.group(1).replace(",", "."))
+        unit = match.group(2).lower()
+        if unit == "g":
+            value *= 1000
+            unit = "mg"
+        values.add((value, unit))
+    return values
+
+
+def _route_conflict(mention: MedicationMention, concept: RxNormConcept) -> bool:
+    sig = {value.lower() for value in mention.sig}
+    route = normalize_for_match(concept.route or "", fold_diacritics=True)
+    if "iv" in sig:
+        return bool(route and "intraven" not in route and route != "iv")
+    if "po" in sig or "oral" in sig:
+        return bool(route and "oral" not in route and route != "po")
+    return False
+
+
+def _dose_form_or_release_conflict(
+    mention: MedicationMention,
+    concept: RxNormConcept,
+) -> bool:
+    mention_norm = normalize_for_match(mention.raw, fold_diacritics=True)
+    concept_norm = normalize_for_match(
+        " ".join(filter(None, (concept.name, concept.dose_form or ""))),
+        fold_diacritics=True,
+    )
+    explicit_forms = (
+        (("vien nang", "capsule"), ("capsule",)),
+        (("vien nen", "tablet"), ("tablet",)),
+        (("hon dich", "suspension"), ("suspension",)),
+        (("dung dich", "solution"), ("solution",)),
+    )
+    for mention_terms, concept_terms in explicit_forms:
+        if any(term in mention_norm for term in mention_terms) and not any(
+            term in concept_norm for term in concept_terms
+        ):
+            return True
+    mention_extended = bool(
+        re.search(r"(?<!\w)(?:xl|xr|er)(?!\w)|extended release|phong thich keo dai", mention_norm)
+    )
+    concept_extended = "extended release" in concept_norm
+    if mention_extended != concept_extended and (mention_extended or concept_extended):
+        return True
+    mention_delayed = "delayed release" in mention_norm or "giai phong cham" in mention_norm
+    concept_delayed = "delayed release" in concept_norm
+    return mention_delayed != concept_delayed and (mention_delayed or concept_delayed)
 
 
 def _rx_structure_score(mention: MedicationMention, concept: RxNormConcept) -> float:
@@ -661,3 +1137,37 @@ def _rank_exact_rx_codes(
 def _top_candidates(candidates: list[CandidateCode] | Any, top_k: int) -> list[CandidateCode]:
     unique = {candidate.code: candidate for candidate in candidates}
     return sorted(unique.values(), key=lambda item: (-item.score, item.code))[: max(0, top_k)]
+
+
+def _select_dynamic_icd_candidates(
+    candidates: list[CandidateCode],
+    *,
+    max_k: int,
+    ambiguity_margin: float,
+) -> list[CandidateCode]:
+    """Keep an exact same-family ambiguity set; otherwise return only top-1.
+
+    This is intentionally stricter than generic top-k because the official
+    Jaccard metric penalizes speculative extra codes.
+    """
+
+    ranked = _top_candidates(candidates, max(1, max_k))
+    if len(ranked) < 2 or max_k < 2:
+        return ranked[:1]
+    first = ranked[0]
+    selected = [first]
+    first_family = first.code.split(".", 1)[0]
+    for candidate in ranked[1:max_k]:
+        same_family = candidate.code.split(".", 1)[0] == first_family
+        both_direct_exact = (
+            first.source == candidate.source == "exact_alias"
+            and bool(first.evidence.get("direct_mention"))
+            and bool(candidate.evidence.get("direct_mention"))
+        )
+        if (
+            same_family
+            and both_direct_exact
+            and first.score - candidate.score <= ambiguity_margin
+        ):
+            selected.append(candidate)
+    return selected

@@ -9,8 +9,14 @@ runtime:
 entity_extraction:
   use_llm_fallback: true
 
+normalization:
+  candidate_policy: "safe_recompute"
+
 assertion:
   use_llm_fallback: true
+
+ontology:
+  enable_reasoner: false
 
 llm:
   enabled: true

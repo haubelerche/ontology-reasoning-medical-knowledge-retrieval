@@ -21,16 +21,34 @@ entity_extraction:
   rule_threshold: 0.90
   ner_threshold: 0.55
   merge_overlap_iou: 0.50
+  quality_stages:
+    - "boundary"
+    - "suppression"
+    - "type"
+
+# Proposal verification runs after merge/refinement and before assertion/mapping.
+# It is the deterministic fallback for a trained span verifier; only strong
+# lexical, structural, and KB evidence is allowed to change a proposal.
+entity_verification:
+  enabled: true
+  global_consistency: true
+  resolve_overlaps: true
+  model_path: null
+  model_required: false
+  model_threshold: 0.75
 
 normalization:
   require_kb: false
   require_lexical_index: false
   icd_top_k: 3
   icd_experimental_top_k: 5
+  icd_dynamic_max_k: 2
+  icd_dynamic_margin: 0.01
   rxnorm_exact_top_k: 1
   rxnorm_ambiguous_top_k: 3
   candidate_sort: "final_score_desc_code_asc"
   allow_empty_candidates: true
+  candidate_policy: "default"
 
 assertion:
   classifier_threshold: 0.60
