@@ -3,15 +3,45 @@
 from __future__ import annotations
 
 from collections import Counter
+from hashlib import sha256
 import math
 from pathlib import Path
 import pickle
-from typing import Any
+import re
+from typing import Any, Iterable
 
+from medical_kb_reasoning.constants import ENTITY_LAB_RESULT
 from medical_kb_reasoning.schemas import Entity
 from medical_kb_reasoning.utils.text import normalize_for_match
 
 REJECT_LABEL = "__REJECT__"
+_COMPLETE_LAB_VALUE = re.compile(
+    r"^\s*(?:[<>]=?|=)?\s*[-+]?\d+(?:[.,]\d+)?"
+    r"(?:\s*(?:%|[a-zA-Zµμ][a-zA-Z0-9µμ/^.-]*))?\s*$"
+)
+_TRUSTED_KEEP_SOURCES = frozenset(
+    {"gold_span", "exact_alias", "medication_parser", "lab_parser"}
+)
+
+
+def should_abstain_from_change(
+    proposed_type: str,
+    mention_text: str,
+    predicted_label: str,
+    sources: Iterable[str] = (),
+) -> bool:
+    """Preserve high-precision structural proposals when the model contradicts them."""
+    if predicted_label == proposed_type:
+        return False
+    normalized_sources = {
+        normalize_for_match(str(source), fold_diacritics=True) for source in sources
+    }
+    if normalized_sources & _TRUSTED_KEEP_SOURCES:
+        return True
+    return bool(
+        proposed_type == ENTITY_LAB_RESULT
+        and _COMPLETE_LAB_VALUE.fullmatch(mention_text)
+    )
 
 
 def proposal_feature_text(entity: Entity, raw_text: str, section_role: str) -> str:
@@ -29,8 +59,10 @@ class LearnedProposalVerifier:
     def __init__(self, config: dict[str, Any]):
         settings = config.get("entity_verification", {})
         value = settings.get("model_path")
+        expected_sha256 = str(settings.get("model_sha256") or "").lower()
         self.required = bool(settings.get("model_required", False))
         self.threshold = float(settings.get("model_threshold", 0.75))
+        self.thresholds = settings.get("thresholds", {})
         self.path = Path(str(value)) if value else None
         self.pipeline = None
         self.naive_bayes: dict[str, Any] | None = None
@@ -42,6 +74,15 @@ class LearnedProposalVerifier:
             if self.required:
                 raise FileNotFoundError(f"Proposal verifier model is missing: {self.path}")
             return
+        if self.required and not expected_sha256:
+            raise ValueError("entity_verification.model_sha256 is required in fail-closed mode")
+        if expected_sha256:
+            actual_sha256 = sha256(self.path.read_bytes()).hexdigest()
+            if actual_sha256 != expected_sha256:
+                raise RuntimeError(
+                    "Proposal verifier SHA-256 mismatch: "
+                    f"expected={expected_sha256} actual={actual_sha256}"
+                )
         with self.path.open("rb") as handle:
             artifact = pickle.load(handle)  # noqa: S301 - trusted local model artifact only.
         if isinstance(artifact, dict) and artifact.get("model_type") == "char_ngram_nb":
@@ -68,9 +109,36 @@ class LearnedProposalVerifier:
             index = max(range(len(probabilities)), key=probabilities.__getitem__)
             confidence = float(probabilities[index])
             label = str(self.pipeline.classes_[index])
-        if confidence < self.threshold:
+        if should_abstain_from_change(entity.type, entity.text, label, entity.sources):
+            return None
+        threshold = self._threshold_for(entity)
+        if confidence < threshold:
             return None
         return label, confidence
+
+    def _threshold_for(self, entity: Entity) -> float:
+        """Resolve source-specific threshold before the entity-type fallback."""
+
+        values = self.thresholds if isinstance(self.thresholds, dict) else {}
+        type_value = values.get(entity.type)
+        if isinstance(type_value, dict):
+            for source in sorted(entity.sources):
+                if source in type_value:
+                    return float(type_value[source])
+            if "default" in type_value:
+                return float(type_value["default"])
+        elif type_value is not None:
+            return float(type_value)
+        for source in sorted(entity.sources):
+            source_value = values.get(source)
+            if source_value is not None and not isinstance(source_value, dict):
+                return float(source_value)
+        if self.naive_bayes is not None and "selected_threshold" in self.naive_bayes:
+            selected = self.naive_bayes.get("selected_thresholds", {})
+            if isinstance(selected, dict) and entity.type in selected:
+                return float(selected[entity.type])
+            return float(self.naive_bayes["selected_threshold"])
+        return self.threshold
 
 
 def train_char_ngram_nb(

@@ -63,27 +63,47 @@ class ClinicalSectionParser:
     def parse(self, text: str) -> ClinicalSectionMap:
         if not text:
             return ClinicalSectionMap(())
-        spans: list[SectionSpan] = []
-        current_role = ROLE_NARRATIVE
-        current_heading = ""
-        current_start = 0
+        events: dict[int, tuple[str, str]] = {}
         offset = 0
         for line in text.splitlines(keepends=True):
             detected = _heading_role(line)
             if detected is not None:
-                if current_start < offset:
-                    spans.append(
-                        SectionSpan(current_start, offset, current_role, current_heading)
-                    )
-                current_role = detected
-                current_heading = line.strip()
-                current_start = offset
+                events[offset] = (detected, line.strip())
             offset += len(line)
+        for match in INLINE_HEADING_RE.finditer(text):
+            label = match.group("label")
+            normalized = normalize_for_match(label, fold_diacritics=True)
+            events[match.start("label")] = (INLINE_HEADING_ROLES[normalized], label)
+        spans: list[SectionSpan] = []
+        current_role = ROLE_NARRATIVE
+        current_heading = ""
+        current_start = 0
+        for event_start, (detected, heading) in sorted(events.items()):
+            if current_start < event_start:
+                spans.append(SectionSpan(current_start, event_start, current_role, current_heading))
+            current_role = detected
+            current_heading = heading
+            current_start = event_start
         if current_start < len(text):
             spans.append(SectionSpan(current_start, len(text), current_role, current_heading))
         if not spans:
             spans.append(SectionSpan(0, len(text), ROLE_NARRATIVE, ""))
         return ClinicalSectionMap(tuple(spans))
+
+
+INLINE_HEADING_ROLES = {
+    "ket qua xet nghiem": ROLE_LABORATORY,
+    "xet nghiem": ROLE_LABORATORY,
+    "chan doan": ROLE_DIAGNOSTIC_FINDING,
+    "thuoc": ROLE_NARRATIVE,
+    "trieu chung": ROLE_CURRENT_SYMPTOM,
+    "tien su gia dinh": ROLE_FAMILY_HISTORY,
+}
+INLINE_HEADING_RE = re.compile(
+    r"(?P<label>Kết\s+quả\s+xét\s+nghiệm|Xét\s+nghiệm|Chẩn\s+đoán|"
+    r"Thuốc|Triệu\s+chứng|Tiền\s+sử\s+gia\s+đình)\s*:",
+    flags=re.IGNORECASE | re.UNICODE,
+)
 
 
 def section_compatible(role: str, entity_type: str) -> bool:

@@ -1,0 +1,28 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "entity_matching_v2_fail_closed"
+
+entity_extraction:
+  use_ner: true
+
+entity_model:
+  # PhoBERT supplies proposals only. It cannot emit directly to submission.
+  path: "models/reviewed_final_v1/entity"
+  sha256: "6a444f6b5cfb1efc0c9b7457db682ca86bb07d1a9f022f8c468feabe69a54180"
+  required: true
+
+entity_verification:
+  enabled: true
+  model_path: "models/entity_matching_v2.pkl"
+  model_sha256: null
+  model_required: true
+  proposal_only_sources:
+    - "phobert_bio"
+    - "llm_extractor"
+  boundary_variants:
+    enabled: true
+
+ontology:
+  enable_reasoner: false

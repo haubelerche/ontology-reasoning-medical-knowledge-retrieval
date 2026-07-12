@@ -1,0 +1,39 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "deterministic_checkpoint_34_86"
+
+entity_extraction:
+  # Disabled after the 27.71910 hidden-test regression.  The synthetic-trained
+  # BIO model fragmented long public-note mentions and changed 1,599 spans.
+  use_ner: false
+
+entity_model:
+  path: "models/reviewed_release_v1/entity"
+  sha256: "a5279ae568397d7cd66716eb519aedcb4e8967055d68a4cd3b9e30398ffc6166"
+  required: true
+  thresholds:
+    # Synthetic calibration thresholds over-fire on the substantially longer
+    # official records.  The production gate retains only the high-confidence
+    # tail; deterministic parsers continue to provide recall below this level.
+    "TRIỆU_CHỨNG": 0.70
+    "TÊN_XÉT_NGHIỆM": 0.20
+    "KẾT_QUẢ_XÉT_NGHIỆM": 0.20
+    "CHẨN_ĐOÁN": 0.60
+    "THUỐC": 0.70
+  allowed_section_roles:
+    "TRIỆU_CHỨNG": ["current_symptom"]
+    "TÊN_XÉT_NGHIỆM": ["laboratory"]
+    "KẾT_QUẢ_XÉT_NGHIỆM": ["laboratory"]
+    "CHẨN_ĐOÁN": ["chronic_diagnosis", "diagnostic_finding", "family_history", "imaging", "narrative"]
+    "THUỐC": ["prior_medication"]
+
+assertion:
+  use_classifier: false
+
+normalization:
+  use_cross_encoder: false
+
+ontology:
+  enable_reasoner: false

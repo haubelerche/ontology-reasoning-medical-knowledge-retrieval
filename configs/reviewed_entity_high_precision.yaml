@@ -1,0 +1,13 @@
+defaults:
+  - reviewed_entity
+
+runtime:
+  mode: "phobert_reviewed_entity_high_precision_v1"
+
+entity_model:
+  thresholds:
+    "TRIỆU_CHỨNG": 0.60
+    "TÊN_XÉT_NGHIỆM": 0.60
+    "KẾT_QUẢ_XÉT_NGHIỆM": 0.60
+    "CHẨN_ĐOÁN": 0.60
+    "THUỐC": 0.60

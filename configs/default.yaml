@@ -21,10 +21,20 @@ entity_extraction:
   rule_threshold: 0.90
   ner_threshold: 0.55
   merge_overlap_iou: 0.50
-  quality_stages:
-    - "boundary"
-    - "suppression"
-    - "type"
+
+entity_model:
+  path: null
+  sha256: null
+  required: false
+  device: "auto"
+  max_length: 256
+  stride: 64
+  thresholds:
+    "TRIỆU_CHỨNG": 0.55
+    "TÊN_XÉT_NGHIỆM": 0.55
+    "KẾT_QUẢ_XÉT_NGHIỆM": 0.55
+    "CHẨN_ĐOÁN": 0.60
+    "THUỐC": 0.60
 
 # Proposal verification runs after merge/refinement and before assertion/mapping.
 # It is the deterministic fallback for a trained span verifier; only strong
@@ -34,8 +44,15 @@ entity_verification:
   global_consistency: true
   resolve_overlaps: true
   model_path: null
+  model_sha256: null
   model_required: false
   model_threshold: 0.75
+  # Learned sources are proposal-only: low-confidence abstention means reject,
+  # never direct emission. Enable each source only with a hash-locked verifier.
+  proposal_only_sources: []
+  thresholds: {}
+  boundary_variants:
+    enabled: false
 
 normalization:
   require_kb: false
@@ -50,15 +67,40 @@ normalization:
   allow_empty_candidates: true
   candidate_policy: "default"
 
+candidate_model:
+  path: null
+  sha256: null
+  required: false
+  device: "auto"
+  retrieval_pool: 20
+  threshold: 0.50
+  thresholds: {}
+  max_candidates: 2
+  ambiguity_margin: 0.08
+  ambiguity_margins: {}
+  preserve_on_abstain: true
+  same_family_only: true
+
 assertion:
   classifier_threshold: 0.60
+  classifier_accept_confidence: 0.70
   assertion_order:
     - "isNegated"
     - "isFamily"
     - "isHistorical"
 
+assertion_model:
+  path: null
+  sha256: null
+  required: false
+  device: "auto"
+  thresholds:
+    isNegated: 0.50
+    isFamily: 0.50
+    isHistorical: 0.50
+
 ontology:
-  enable_reasoner: true
+  enable_reasoner: false
   ontology_score_weight: 0.20
   relation_graph_internal_only: true
 

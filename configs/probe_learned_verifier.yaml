@@ -1,0 +1,12 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "probe_learned_verifier_v2"
+
+entity_verification:
+  enabled: true
+  model_path: "models/reviewed_proposal_verifier.pkl"
+  model_sha256: "cd5bbfa4a2df2d37157b278f175433abbfb87c20f79dc718a5c5414b35d07a28"
+  model_required: true
+  model_threshold: 0.99

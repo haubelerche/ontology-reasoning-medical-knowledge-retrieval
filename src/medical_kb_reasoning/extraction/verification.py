@@ -8,6 +8,7 @@ verifier and expose the same audit boundary.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter, defaultdict
 import re
 from typing import Any
@@ -31,6 +32,7 @@ from medical_kb_reasoning.extraction.learned_verifier import (
     REJECT_LABEL,
     LearnedProposalVerifier,
 )
+from medical_kb_reasoning.extraction.boundary_variants import generate_boundary_variants
 from medical_kb_reasoning.normalization.kb import KnowledgeBase
 from medical_kb_reasoning.schemas import Entity
 from medical_kb_reasoning.utils.text import find_sentence_span, normalize_for_match, overlap_len
@@ -75,25 +77,11 @@ PROCEDURE_PREFIXES = (
     "thu thuat",
 )
 
-HARD_NEGATIVE_VALUES = {
-    "an uong",
-    "benh nhan tinh",
-    "cam thay khoe",
-    "dieu tri tai benh vien",
-    "hom nay",
-    "hom qua",
-    "kham thay",
-    "mat viec lam",
-    "nguoi benh tinh",
-    "tien su",
-    "tinh trang luc vao",
-    "tinh trang luc vao vien",
-    "tuong lai",
-}
-
-SOCIAL_OR_TEMPLATE_RE = re.compile(
-    r"^(?:ca phe(?:\s+(?:co|khong)\s+caffeine)?|suy nghi tich cuc|"
-    r"cuoc song khong dung lai|kham co quan khac chua phat hien bat thuong)$"
+NON_CLINICAL_DESCRIPTOR_RE = re.compile(
+    r"^(?:hom\s+(?:nay|qua|kia)|(?:benh|nguoi)\s+nhan\s+tinh|"
+    r"tinh\s+trang\s+luc\s+vao(?:\s+vien)?|tien\s+su|"
+    r"dieu\s+tri\s+tai\s+benh\s+vien|kham\s+thay|"
+    r"(?:mat|that)\s+(?:viec|nghiep)(?:\s+lam)?)$"
 )
 
 
@@ -107,6 +95,15 @@ class EntityVerifier:
         self.global_consistency = bool(settings.get("global_consistency", True))
         self.resolve_overlaps = bool(settings.get("resolve_overlaps", True))
         self.learned = LearnedProposalVerifier(config)
+        self.proposal_only_sources = {
+            str(value) for value in settings.get("proposal_only_sources", ())
+        }
+        boundary = settings.get("boundary_variants", {})
+        self.boundary_variants_enabled = bool(
+            boundary.get("enabled", False) if isinstance(boundary, dict) else boundary
+        )
+        if self.boundary_variants_enabled and not self.learned.enabled:
+            raise RuntimeError("Boundary variants require a configured learned verifier")
 
     def apply(
         self,
@@ -117,10 +114,28 @@ class EntityVerifier:
         if not self.enabled:
             return entities, {}
         audit: Counter[str] = Counter()
+        if self.boundary_variants_enabled:
+            variants = [
+                variant
+                for entity in entities
+                for variant in generate_boundary_variants(entity, raw_text)
+            ]
+            entities = [*entities, *variants]
+            audit["boundary_variants_generated"] += len(variants)
         verified: list[Entity] = []
         for entity in entities:
             entity.validate_span(raw_text)
             learned = self.learned.predict(entity, raw_text, sections.role_at(entity.start))
+            requires_learned_acceptance = bool(
+                "boundary_variant" in entity.sources
+                or (
+                    self.proposal_only_sources
+                    and set(entity.sources).issubset(self.proposal_only_sources)
+                )
+            )
+            if learned is None and requires_learned_acceptance:
+                audit["proposal_only_rejected_low_confidence"] += 1
+                continue
             if learned is not None:
                 label, confidence = learned
                 entity.evidence["learned_verifier"] = {
@@ -130,6 +145,20 @@ class EntityVerifier:
                 if label == REJECT_LABEL:
                     audit["learned_rejected"] += 1
                     continue
+                entity.confidence = max(entity.confidence, confidence)
+                entity.evidence.setdefault("verification_decisions", []).append(
+                    {
+                        "stage": "learned_span_selector",
+                        "before": {
+                            "text": entity.text,
+                            "position": [entity.start, entity.end],
+                            "type": entity.type,
+                        },
+                        "label": label,
+                        "confidence": confidence,
+                        "sources": list(entity.sources),
+                    }
+                )
                 if label != entity.type:
                     before_type = entity.type
                     entity.type = label
@@ -168,14 +197,10 @@ class EntityVerifier:
 
     def _reject(self, entity: Entity) -> bool:
         normalized = normalize_for_match(entity.text, fold_diacritics=True).strip(" :*.-")
-        if entity.type == ENTITY_SYMPTOM and (
-            normalized in HARD_NEGATIVE_VALUES or SOCIAL_OR_TEMPLATE_RE.fullmatch(normalized)
-        ):
+        if entity.type == ENTITY_SYMPTOM and NON_CLINICAL_DESCRIPTOR_RE.fullmatch(normalized):
             return True
         if entity.type == ENTITY_DIAGNOSIS:
             if any(normalized.startswith(prefix) for prefix in PROCEDURE_PREFIXES):
-                return True
-            if normalized in {"vung chau", "tran thai duong phai", "he thong dan luu"}:
                 return True
         return False
 
@@ -278,21 +303,37 @@ def _has_medication_context(raw_text: str, entity: Entity) -> bool:
 def _resolve_remaining_overlaps(
     entities: list[Entity], audit: Counter[str]
 ) -> list[Entity]:
-    kept: list[Entity] = []
-    for entity in sorted(entities, key=_verification_priority):
-        conflict = next(
-            (
-                existing
-                for existing in kept
-                if overlap_len(entity.start, entity.end, existing.start, existing.end) > 0
-                and _overlap_is_conflict(entity, existing)
-            ),
-            None,
-        )
-        if conflict is None:
-            kept.append(entity)
+    """Select the maximum-evidence non-overlapping entity set.
+
+    This weighted interval schedule avoids the former length-first greedy rule,
+    which systematically retained over-wide LLM spans over atomic concepts.
+    """
+
+    if len(entities) < 2:
+        return entities
+    ordered = sorted(entities, key=lambda item: (item.end, item.start, item.type))
+    ends = [item.end for item in ordered]
+    previous = [bisect_right(ends, item.start, hi=index) - 1 for index, item in enumerate(ordered)]
+    scores: list[float] = [0.0]
+    selections: list[tuple[int, ...]] = [()]
+    for index, entity in enumerate(ordered):
+        compatible = previous[index] + 1
+        include_score = scores[compatible] + _verification_weight(entity)
+        include_selection = selections[compatible] + (index,)
+        exclude_score = scores[-1]
+        exclude_selection = selections[-1]
+        if include_score > exclude_score + 1e-9 or (
+            abs(include_score - exclude_score) <= 1e-9
+            and _selection_key(include_selection, ordered) < _selection_key(exclude_selection, ordered)
+        ):
+            scores.append(include_score)
+            selections.append(include_selection)
         else:
-            audit["overlap_rejected"] += 1
+            scores.append(exclude_score)
+            selections.append(exclude_selection)
+    selected = set(selections[-1])
+    kept = [entity for index, entity in enumerate(ordered) if index in selected]
+    audit["overlap_rejected"] += len(ordered) - len(kept)
     return kept
 
 
@@ -304,14 +345,36 @@ def _overlap_is_conflict(left: Entity, right: Entity) -> bool:
     return overlap / max(1, shorter) >= 0.5
 
 
-def _verification_priority(entity: Entity) -> tuple[int, int, float, int]:
+def _verification_weight(entity: Entity) -> float:
     strong = int(
         "section_lab_parser" in entity.sources
         or "drug_strength_pattern" in entity.sources
         or "rxnorm_alias_ngram" in entity.sources
         or "icd_alias_ngram" in entity.sources
+        or "phobert_bio" in entity.sources
     )
-    return (-strong, -len(entity.text), -entity.confidence, entity.start)
+    source_support = min(3, len(set(entity.sources)))
+    structural = 0.0
+    normalized = normalize_for_match(entity.text, fold_diacritics=True)
+    if entity.type == ENTITY_DRUG:
+        if re.match(r"^(?:bid|tid|qid|qd|po|iv|im|sc|mg|mcg|ml)\b", normalized):
+            structural -= 2.0
+        elif re.search(r"[a-z]{3,}", normalized) and re.search(
+            r"\b(?:mg|mcg|g|ml|bid|tid|qid|qd|po|iv|im|sc)\b", normalized
+        ):
+            structural += 1.5
+    # A tiny length penalty breaks length-only ties without discarding complete formulations.
+    return (
+        4.0 * strong
+        + 1.5 * source_support
+        + 3.0 * entity.confidence
+        + structural
+        - 0.002 * len(entity.text)
+    )
+
+
+def _selection_key(selection: tuple[int, ...], entities: list[Entity]) -> tuple:
+    return tuple((entities[index].start, entities[index].end, entities[index].type) for index in selection)
 
 
 def _type_key(value: str) -> str:

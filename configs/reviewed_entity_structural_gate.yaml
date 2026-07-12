@@ -1,0 +1,19 @@
+defaults:
+  - reviewed_entity
+
+runtime:
+  mode: "phobert_reviewed_entity_structural_gate_v1"
+
+entity_model:
+  thresholds:
+    "TRIỆU_CHỨNG": 0.70
+    "TÊN_XÉT_NGHIỆM": 0.20
+    "KẾT_QUẢ_XÉT_NGHIỆM": 0.20
+    "CHẨN_ĐOÁN": 0.60
+    "THUỐC": 0.70
+  allowed_section_roles:
+    "TRIỆU_CHỨNG": ["current_symptom"]
+    "TÊN_XÉT_NGHIỆM": ["laboratory"]
+    "KẾT_QUẢ_XÉT_NGHIỆM": ["laboratory"]
+    "CHẨN_ĐOÁN": ["chronic_diagnosis", "diagnostic_finding", "family_history", "imaging", "narrative"]
+    "THUỐC": ["prior_medication"]

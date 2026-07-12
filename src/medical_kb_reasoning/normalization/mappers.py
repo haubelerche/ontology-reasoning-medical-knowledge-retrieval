@@ -19,6 +19,7 @@ from medical_kb_reasoning.normalization.medications import (
     public_spec_code,
 )
 from medical_kb_reasoning.schemas import CandidateCode, Entity
+from medical_kb_reasoning.modeling import TransformerCandidateReranker
 from medical_kb_reasoning.utils.text import normalize_for_match, token_set
 
 try:
@@ -215,6 +216,7 @@ class BaselineMapper:
         self.searcher = searcher or LexicalIndexSearcher.from_config(config)
         self.retrieval_k = int(config.get("normalization", {}).get("lexical_retrieval_k", 25))
         self.curated_icd_patterns, self.curated_rx_patterns = _load_curated_patterns(config)
+        self.cross_encoder = TransformerCandidateReranker(config)
         self.audit_counts: Counter[str] = Counter()
 
     def map_entities(
@@ -226,7 +228,7 @@ class BaselineMapper:
         policy = candidate_policy or str(
             self.config.get("normalization", {}).get("candidate_policy", "default")
         )
-        if policy not in {"default", "preserve", "safe_recompute"}:
+        if policy not in {"default", "preserve", "repair", "safe_recompute"}:
             raise ValueError(f"Unsupported candidate policy: {policy}")
         for entity in entities:
             supplied_baseline = list(entity.candidates)
@@ -239,6 +241,9 @@ class BaselineMapper:
                     supplied_baseline,
                     "policy_preserve",
                 )
+                continue
+            if policy == "repair":
+                self._repair_entity_candidates(entity, supplied_baseline)
                 continue
             if policy == "safe_recompute":
                 self._map_entity_safely(entity, supplied_baseline)
@@ -270,6 +275,53 @@ class BaselineMapper:
                 self._record_decision(entity, baseline, verified, reason)
             else:
                 entity.candidates = []
+
+    def _repair_entity_candidates(
+        self,
+        entity: Entity,
+        supplied_baseline: list[CandidateCode],
+    ) -> None:
+        """Replace only candidates contradicted by explicit mention semantics."""
+
+        if entity.type == ENTITY_DIAGNOSIS:
+            if supplied_baseline and all(
+                _icd_semantically_compatible(entity.text, candidate.code)
+                for candidate in supplied_baseline
+            ):
+                entity.candidates = supplied_baseline
+                self._record_decision(
+                    entity, supplied_baseline, supplied_baseline, "repair_preserved_icd"
+                )
+                return
+            proposed = self._map_icd_safe(entity)
+            entity.candidates = proposed or supplied_baseline
+            self._record_decision(
+                entity,
+                supplied_baseline,
+                proposed,
+                "repair_incompatible_icd" if proposed else "repair_no_safe_icd",
+            )
+            return
+        if entity.type == ENTITY_DRUG:
+            # The scored baseline already has very high RxNorm coverage.  In
+            # repair mode, never replace a non-empty drug candidate set; only
+            # populate candidates for entities newly retyped as medications.
+            if supplied_baseline:
+                entity.candidates = supplied_baseline
+                self._record_decision(
+                    entity, supplied_baseline, supplied_baseline, "repair_preserved_rxnorm"
+                )
+                return
+            verified = self._map_rxnorm_verified(entity)
+            entity.candidates = verified or supplied_baseline
+            self._record_decision(
+                entity,
+                supplied_baseline,
+                verified,
+                "repair_verified_rxnorm" if verified else "repair_no_safe_rxnorm",
+            )
+            return
+        entity.candidates = []
 
     def _map_entity_safely(
         self,
@@ -362,6 +414,8 @@ class BaselineMapper:
 
     def map_icd(self, entity: Entity) -> list[CandidateCode]:
         top_k = int(self.config.get("normalization", {}).get("icd_top_k", 3))
+        if self.cross_encoder.enabled:
+            top_k = max(top_k, self.cross_encoder.retrieval_pool)
         scored: dict[str, CandidateCode] = {}
         queries = _entity_queries(entity)
         exact_codes: set[str] = set()
@@ -425,7 +479,8 @@ class BaselineMapper:
             and hit.concept_id in exact_codes
         }
         output_k = len(challenge_exact_codes) if len(challenge_exact_codes) > 1 else top_k
-        return _top_candidates(scored.values(), output_k)
+        selected = _top_candidates(scored.values(), max(output_k, top_k))
+        return self.cross_encoder.rerank(entity, selected)
 
     def map_rxnorm(self, entity: Entity) -> list[CandidateCode]:
         verified = self._map_rxnorm_verified(entity)
@@ -500,7 +555,13 @@ class BaselineMapper:
                 )
 
         output_k = exact_top_k if exact_codes or mention.structured else ambiguous_top_k
-        return _top_candidates(scored.values(), output_k)
+        selected = _top_candidates(
+            scored.values(),
+            max(output_k, self.cross_encoder.retrieval_pool)
+            if self.cross_encoder.enabled
+            else output_k,
+        )
+        return self.cross_encoder.rerank(entity, selected)
 
     def _map_rxnorm_verified(self, entity: Entity) -> list[CandidateCode]:
         mention = parse_medication_mention(entity.text)
@@ -734,10 +795,20 @@ def _normalized_full_match(text: str, alias: str) -> bool:
 
 def _icd_semantically_compatible(text: str, code: str) -> bool:
     normalized = normalize_for_match(text, fold_diacritics=True)
-    if re.search(r"(?:dai thao duong|tieu duong)\s+(?:type|loai)\s*1\b", normalized):
+    if re.search(
+        r"(?:dai thao duong|tieu duong)\s+(?:type|loai|tip|tuyp)\s*1\b",
+        normalized,
+    ):
         return code.startswith("E10")
-    if re.search(r"(?:dai thao duong|tieu duong)\s+(?:type|loai)\s*2\b", normalized):
+    if re.search(
+        r"(?:dai thao duong|tieu duong)\s+(?:type|loai|tip|tuyp)\s*2\b",
+        normalized,
+    ):
         return code.startswith("E11")
+    if "viem tuy xuong" in normalized:
+        return code.startswith("M86")
+    if "tang calci mau" in normalized:
+        return code.startswith("E83.5")
     if (
         "u lympho" in normalized
         and "te bao b" in normalized

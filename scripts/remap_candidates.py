@@ -27,7 +27,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output_dir", required=True)
     parser.add_argument(
         "--candidate_policy",
-        choices=("preserve", "recompute"),
+        choices=("preserve", "recompute", "repair"),
         default="preserve",
         help="Preserve supplied candidates or recompute from an empty candidate set.",
     )
@@ -55,10 +55,15 @@ def main() -> int:
         source_path = source_root / f"{record.record_id}.json"
         items = json.loads(source_path.read_text(encoding="utf-8"))
         entities = [
-            _entity_from_item(item, preserve_candidates=args.candidate_policy == "preserve")
+            _entity_from_item(item, preserve_candidates=args.candidate_policy != "recompute")
             for item in items
         ]
-        mapper.map_entities(entities)
+        mapper.map_entities(
+            entities,
+            candidate_policy=(
+                "repair" if args.candidate_policy == "repair" else None
+            ),
+        )
         relations = build_relation_graph(entities, record.text)
         reasoner.rerank(entities, relations)
         output_items = entities_to_output_items(

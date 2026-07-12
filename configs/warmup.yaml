@@ -1,0 +1,33 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "phobert_warmup"
+
+entity_extraction:
+  use_ner: true
+
+entity_model:
+  path: "models/phobert_entity_warmup_v2"
+  sha256: "804964b09ad51954efc6edf6b613a0f5cfad6d9c87d842079f15292374a86fa5"
+  required: true
+
+assertion:
+  use_classifier: true
+
+assertion_model:
+  path: "models/phobert_assertion_warmup"
+  sha256: "f9e5999e4d0678e42f462396afbde54c41781e5b185d44800b3ec6526040a596"
+  required: true
+
+normalization:
+  use_cross_encoder: true
+  candidate_policy: "safe_recompute"
+
+candidate_model:
+  path: "models/phobert_candidate_warmup"
+  sha256: "5c714997a30acbb02df89b230faec5926766cb6a359e9097c88b785b69c9089a"
+  required: true
+
+ontology:
+  enable_reasoner: false

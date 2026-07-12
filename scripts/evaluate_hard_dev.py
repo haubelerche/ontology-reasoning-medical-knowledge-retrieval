@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from medical_kb_reasoning.evaluation import (  # noqa: E402
     EvaluationReport,
+    bootstrap_confidence_intervals,
     evaluate_paths,
     gates_pass,
 )
@@ -24,6 +25,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--error_ledger", default=None)
     parser.add_argument("--trace_dir", default=None)
     parser.add_argument("--top_records", type=int, default=10)
+    parser.add_argument("--bootstrap_samples", type=int, default=2000)
     parser.add_argument("--enforce_gates", action="store_true")
     parser.add_argument(
         "--allow_unreviewed_gates",
@@ -83,8 +85,20 @@ def main() -> int:
     args = parse_args()
     result = evaluate_paths(args.gold, args.output_dir, trace_dir=args.trace_dir)
     _print_table(result, args.top_records)
+    intervals = bootstrap_confidence_intervals(
+        result.records, samples=args.bootstrap_samples, seed=42
+    )
+    if intervals:
+        print("\n95% bootstrap confidence intervals")
+        for name, values in intervals.items():
+            print(
+                f"{name:<24} {values['lower_95']:.4f} "
+                f"{values['median']:.4f} {values['upper_95']:.4f}"
+            )
     if args.json_report:
-        _write_json(args.json_report, result.to_dict(include_records=True, include_ledger=False))
+        payload = result.to_dict(include_records=True, include_ledger=False)
+        payload["confidence_intervals"] = intervals
+        _write_json(args.json_report, payload)
     if args.error_ledger:
         _write_ledger(args.error_ledger, result.ledger)
     if args.enforce_gates:

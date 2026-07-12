@@ -1,0 +1,22 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "phobert_reviewed_entity_v1"
+
+entity_extraction:
+  use_ner: true
+
+entity_model:
+  path: "models/reviewed_final_v1/entity"
+  sha256: "6a444f6b5cfb1efc0c9b7457db682ca86bb07d1a9f022f8c468feabe69a54180"
+  required: true
+  thresholds:
+    "TRIỆU_CHỨNG": 0.35
+    "TÊN_XÉT_NGHIỆM": 0.20
+    "KẾT_QUẢ_XÉT_NGHIỆM": 0.20
+    "CHẨN_ĐOÁN": 0.35
+    "THUỐC": 0.35
+
+ontology:
+  enable_reasoner: false

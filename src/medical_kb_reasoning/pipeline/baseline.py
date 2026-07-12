@@ -16,12 +16,10 @@ from medical_kb_reasoning.extraction import (
     ClinicalSectionParser,
     EntityVerifier,
     LlamaCppExtractor,
-    cleanup_entity_boundaries,
+    apply_entity_quality_pipeline,
     merge_candidates,
-    reconcile_entity_types,
-    refine_entities,
-    suppress_nonclinical_entities,
 )
+from medical_kb_reasoning.modeling import TransformerEntityTagger
 from medical_kb_reasoning.io.records import load_records, write_json
 from medical_kb_reasoning.normalization import BaselineMapper, KnowledgeBase, load_knowledge_base
 from medical_kb_reasoning.ontology import OntologyReasoner, build_relation_graph
@@ -31,6 +29,7 @@ from medical_kb_reasoning.validation import (
     entities_to_output_items,
     validate_output_items,
 )
+from medical_kb_reasoning.utils.text import find_sentence_span
 
 
 @dataclass
@@ -112,6 +111,7 @@ class BaselinePipeline:
         self.config = config
         self.kb = kb or load_knowledge_base(config)
         self.extractor = BaselineExtractor(self.kb, config)
+        self.entity_tagger = TransformerEntityTagger(config)
         self.llm_extractor = (
             LlamaCppExtractor(config) if bool(config_get(config, "llm.enabled", False)) else None
         )
@@ -138,6 +138,15 @@ class BaselinePipeline:
     def _process_record_with_trace(self, record: Record) -> tuple[list[dict], list[dict]]:
         sections = self.section_parser.parse(record.text)
         candidates = self.extractor.extract(record)
+        learned_candidates = self.entity_tagger.extract(record.text)
+        allowed_roles = config_get(self.config, "entity_model.allowed_section_roles", {})
+        if isinstance(allowed_roles, dict) and allowed_roles:
+            learned_candidates = [
+                entity
+                for entity in learned_candidates
+                if sections.role_at(entity.start) in set(allowed_roles.get(entity.type, ()))
+            ]
+        candidates.extend(learned_candidates)
         if self.llm_extractor is not None:
             candidates.extend(self.llm_extractor.extract(record))
         entities = merge_candidates(
@@ -147,43 +156,13 @@ class BaselinePipeline:
                 config_get(self.config, "entity_extraction.merge_overlap_iou", 0.5)
             ),
         )
-        quality_stats: dict[str, int] = {}
-        quality_stages = list(
-            config_get(self.config, "entity_extraction.quality_stages", []) or []
-        )
-        for stage in quality_stages:
-            if stage == "boundary":
-                entities, stage_stats = cleanup_entity_boundaries(entities, record.text)
-            elif stage == "suppression":
-                entities, stage_stats = suppress_nonclinical_entities(entities, record.text)
-            elif stage == "type":
-                entities, stage_stats = reconcile_entity_types(
-                    entities,
-                    record.text,
-                    self.kb,
-                    sections,
-                )
-            else:
-                raise ValueError(f"Unsupported entity_extraction.quality_stages value: {stage}")
-            for key, value in stage_stats.items():
-                quality_stats[f"quality/{stage}/{key}"] = (
-                    quality_stats.get(f"quality/{stage}/{key}", 0) + value
-                )
-        entities, refinement_stats = refine_entities(
+        entities, refinement_stats = apply_entity_quality_pipeline(
             entities,
             record.text,
             self.kb,
             sections,
+            self.entity_verifier,
         )
-        entities, verification_stats = self.entity_verifier.apply(
-            entities,
-            record.text,
-            sections,
-        )
-        refinement_stats.update(
-            {f"verification/{key}": value for key, value in verification_stats.items()}
-        )
-        refinement_stats = {**quality_stats, **refinement_stats}
         with self._audit_lock:
             for key, value in refinement_stats.items():
                 self.refinement_counts[key] = self.refinement_counts.get(key, 0) + value
@@ -196,6 +175,11 @@ class BaselinePipeline:
                 for source in entity.sources:
                     self.source_counts[source] = self.source_counts.get(source, 0) + 1
         self.assertions.apply(entities, record.text, sections=sections)
+        for entity in entities:
+            sentence_start, sentence_end = find_sentence_span(
+                record.text, entity.start, entity.end
+            )
+            entity.evidence["context"] = record.text[sentence_start:sentence_end]
         self.mapper.map_entities(entities)
         relations = build_relation_graph(entities, record.text)
         self.reasoner.rerank(entities, relations)
@@ -330,7 +314,9 @@ def _entity_trace(entity: Entity) -> dict:
         "sources": list(entity.sources),
         "section": entity.evidence.get("section_role", "narrative"),
         "assertions": list(entity.assertions),
+        "assertion_classifier": entity.evidence.get("assertion_classifier"),
         "candidate_decision": decision,
+        "candidate_reranker_scores": entity.evidence.get("candidate_reranker_scores"),
         "candidates": [
             {
                 "code": candidate.code,
@@ -338,6 +324,9 @@ def _entity_trace(entity: Entity) -> dict:
                 "source": candidate.source,
                 "ontology_score": candidate.evidence.get("ontology_score"),
                 "pre_ontology_score": candidate.evidence.get("pre_ontology_score"),
+                "cross_encoder_probability": candidate.evidence.get(
+                    "cross_encoder_probability"
+                ),
             }
             for candidate in entity.candidates
         ],

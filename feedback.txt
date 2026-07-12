@@ -1,0 +1,545 @@
+# Kết luận
+
+**Chưa.** Đây là một **baseline có nền tảng kỹ thuật khá tốt**, đặc biệt ở khả năng tái lập, kiểm soát schema, đóng gói và ngăn sinh mã ngoài KB. Tuy nhiên, xét theo kết quả nộp thực tế, nó **chưa phải cách giải tốt nhất, chưa tối ưu cho hàm chấm, và hiệu quả ngữ nghĩa còn thấp**.
+
+Điểm `34.3440` không xuất phát từ một lỗi đóng gói đơn lẻ. Cả ba thành phần đều yếu:
+
+| Thành phần   |            Kết quả hiện tại |                      Quy đổi vào điểm tổng |
+| ------------ | --------------------------: | -----------------------------------------: |
+| WER          | 64.2461, càng thấp càng tốt | `text_score = 35.7539`, đóng góp `10.7262` |
+| J_assertion  |                     40.6015 |                         đóng góp `12.1805` |
+| J_candidates |                     28.5935 |                         đóng góp `11.4374` |
+| **Tổng**     |                             |                                **34.3440** |
+
+Công thức trên khớp chính xác với công thức của đề:
+
+```text
+0.3 × (100 − 64.2461)
++ 0.3 × 40.6015
++ 0.4 × 28.5935
+= 34.34402
+```
+
+Đề còn quy định một mention đúng chữ nhưng sai loại sẽ bị tính thành một false negative cộng một false positive và nhận 0 ở cả ba thành phần. Vì thế, lỗi extraction/type không chỉ làm tăng WER mà còn kéo giảm cả assertion và candidate. 
+
+---
+
+# 1. Đánh giá từng tài liệu
+
+## `đề bài.txt`
+
+Tài liệu mô tả rõ năm loại đầu ra, quy ước offset `[start, end)`, ba assertion và việc chỉ chấm candidate cho `CHẨN_ĐOÁN` và `THUỐC`. 
+
+Hai chi tiết quan trọng nhưng lời giải hiện tại chưa tận dụng tốt:
+
+* Một chẩn đoán có thể có **nhiều candidate đúng**, như ví dụ trào ngược dạ dày–thực quản có cả `K21.0` và `K21.9`. 
+* BTC yêu cầu thí sinh sử dụng các giải pháp bổ trợ để tạo thêm dữ liệu phục vụ huấn luyện. 
+
+Do đó, một pipeline gần như cố định ở rule/dictionary, cộng top-1 candidate, sẽ khó đạt điểm cao trên các diễn đạt ngoài alias đã biết.
+
+## `SOLUTION.md`
+
+Kiến trúc được viết có hệ thống:
+
+* section parser;
+* rule/dictionary extractor;
+* assertion theo cue và scope;
+* exact alias → fuzzy → FTS5/BM25;
+* ontology reranking;
+* local LLM fallback;
+* validation trước khi ghi output. 
+
+Đây là kiến trúc hợp lý cho một sản phẩm cần:
+
+* chạy xác định;
+* dễ truy vết;
+* không gửi dữ liệu ra ngoài;
+* tránh mã hallucination;
+* đóng gói ổn định.
+
+Tuy nhiên, tài liệu chủ yếu là **mô tả thiết kế**, không phải bằng chứng thực nghiệm. Các file được nhắc tới như `DEBUGGING.md`, `WORKLOG.md`, config, mã nguồn, benchmark p50/p95 và báo cáo ablation không được đính kèm. Vì vậy chưa thể xác minh các thành phần này thực sự hoạt động đúng như mô tả hay chỉ đang ở mức định hướng.
+
+Đáng chú ý, chính tài liệu cũng thừa nhận NER, dense retrieval, cross-encoder và assertion classifier chưa phải đường chạy production, còn hybrid chưa có bằng chứng benchmark đủ mạnh. 
+
+## `THUAT_NGU_DU_AN.md`
+
+Tài liệu thuật ngữ nhìn chung chính xác, có ích và phân biệt tốt giữa:
+
+* validation với evaluation;
+* entity với candidate;
+* symptom với diagnosis;
+* deterministic với accurate.
+
+Điểm đặc biệt quan trọng là tài liệu tự chỉ ra:
+
+> Ontology hiện chủ yếu điều chỉnh thứ tự candidate; nếu tập mã xuất ra không đổi thì Jaccard không đổi.
+
+Nói cách khác, ontology reasoner có thể làm pipeline phức tạp hơn mà điểm chính thức vẫn tăng `0.0`, trừ khi nó thực sự thay đổi tập candidate được chọn. 
+
+Tài liệu cũng nhắc rất đúng rằng một hệ thống tái lập hoàn toàn vẫn có thể tái lập cùng một kết quả sai. 
+
+## Ảnh điểm và `output.zip`
+
+Ảnh cho thấy hệ thống đã chấm đủ 100 record. Đây là bằng chứng rằng cấu trúc ZIP và JSON ít nhất đã vượt qua bộ kiểm tra đầu vào của hệ thống chấm.
+
+Tôi đã giải nén và kiểm tra toàn bộ [output.zip](sandbox:/mnt/data/output.zip), không chỉ xem vài file mẫu.
+
+---
+
+# 2. Kết quả audit `output.zip`
+
+## Những phần đang làm tốt
+
+| Kiểm tra                           |                       Kết quả |
+| ---------------------------------- | ----------------------------: |
+| Số file JSON                       |    Đủ `1.json` đến `100.json` |
+| Đúng thư mục `output/`             |                            Có |
+| JSON parse được                    |                       100/100 |
+| Tổng entity                        |                         1.961 |
+| Trường trên mỗi entity             |            Đồng nhất 5 trường |
+| Type ngoài danh sách cho phép      |                             0 |
+| Assertion ngoài danh sách cho phép |                             0 |
+| Candidate sai định dạng cơ bản     |                             0 |
+| `end - start == len(text)`         | Đúng với toàn bộ 1.961 entity |
+| Thứ tự entity theo offset          |                    Đã sắp xếp |
+
+Điều này cho thấy phần loader, serializer, validation cơ bản và packaging đã khá ổn. Không nên dành phần lớn thời gian tiếp theo để viết lại các phần này.
+
+## Phân bố dự đoán
+
+| Type                 | Số lượng | Tỷ lệ xấp xỉ |
+| -------------------- | -------: | -----------: |
+| `TRIỆU_CHỨNG`        |    1.183 |        60,3% |
+| `CHẨN_ĐOÁN`          |      356 |        18,2% |
+| `THUỐC`              |      168 |         8,6% |
+| `TÊN_XÉT_NGHIỆM`     |      132 |         6,7% |
+| `KẾT_QUẢ_XÉT_NGHIỆM` |      122 |         6,2% |
+
+Việc hơn 60% entity bị gán thành triệu chứng không tự nó chứng minh sai, nhưng khi đọc các entity cụ thể, có dấu hiệu rõ ràng rằng `TRIỆU_CHỨNG` đang trở thành **nhãn mặc định cho mọi cụm từ chưa phân loại được**.
+
+## Các bất thường định lượng
+
+### 1. Có record chắc chắn thiếu entity
+
+Đề nói mỗi file đầu vào chứa nhiều hơn một khái niệm. 
+
+Nhưng `output/80.json` chỉ có đúng một entity:
+
+```json
+{
+  "text": "chấn thương gãy xương sườn trái",
+  "type": "TRIỆU_CHỨNG"
+}
+```
+
+Như vậy, ngay cả khi entity này đúng, record 80 vẫn chắc chắn có ít nhất một false negative. Bản thân cụm “gãy xương sườn” cũng có khả năng cao thuộc nhóm chẩn đoán hơn là triệu chứng.
+
+### 2. Candidate coverage của chẩn đoán thấp
+
+Trong 356 entity `CHẨN_ĐOÁN`:
+
+* 285 entity có candidate;
+* **71 entity không có candidate**, tương đương gần 20%.
+
+Trong 168 entity `THUỐC`:
+
+* 165 có candidate;
+* 3 không có candidate.
+
+Một phần trong 71 trường hợp chẩn đoán không có candidate thực ra là entity bị gán sai loại, ví dụ:
+
+* “Cắt đại tràng”;
+* “cắt túi mật nội soi”;
+* “Cắt tuyến giáp”;
+* “Bắc cầu nối chủ vành”;
+* “Hệ thống dẫn lưu”;
+* “vùng chậu”;
+* “trán - thái dương phải”.
+
+Đây là thủ thuật, cấu trúc giải phẫu hoặc cụm mô tả, không phải chẩn đoán cần xuất ra. Vì vậy vấn đề không chỉ nằm ở mapper; lỗi đã phát sinh từ extraction/type classification.
+
+### 3. Candidate gần như luôn bị ép top-1
+
+Phân bố số candidate:
+
+| Type      | 0 candidate | 1 candidate | Trên 1 candidate |
+| --------- | ----------: | ----------: | ---------------: |
+| Chẩn đoán |          71 |         285 |                0 |
+| Thuốc     |           3 |         164 |                1 |
+
+Toàn bộ chẩn đoán có candidate đều chỉ trả một mã. Điều này không phù hợp với những trường hợp mơ hồ mà gold có nhiều mã, như chính ví dụ `K21.0`, `K21.9` trong đề. Tuy nhiên, trả nhiều mã tùy tiện cũng bị Jaccard phạt; giải pháp đúng phải là **dynamic top-k theo độ tin cậy**, không phải cố định top-1 hoặc cố định top-n.
+
+### 4. Có xung đột type ngay trong cùng record
+
+Tôi tìm thấy ít nhất **30 surface form được gán nhiều type khác nhau trong cùng một hồ sơ**. Một số trường hợp rất rõ:
+
+* Record 36: `creatinine` được gán lần lượt là `TRIỆU_CHỨNG`, `KẾT_QUẢ_XÉT_NGHIỆM` và `THUỐC`.
+* Record 37: `kali` vừa là `THUỐC`, vừa là `TÊN_XÉT_NGHIỆM`.
+* Record 77: `klonopin` và `suboxone` có lúc là `CHẨN_ĐOÁN`, có lúc là `THUỐC`.
+* Record 100: `tăng calci máu` một lần là `CHẨN_ĐOÁN`, hai lần là `TRIỆU_CHỨNG`.
+* Record 65: `INR` có lúc là tên xét nghiệm, có lúc là kết quả xét nghiệm.
+* Record 69: `thiếu máu` vừa là triệu chứng vừa là chẩn đoán.
+
+Ngữ cảnh có thể khiến một số mention thay đổi vai trò, nhưng các trường hợp như thuốc trở thành chẩn đoán hoặc creatinine trở thành thuốc cho thấy thiếu tầng kiểm tra nhất quán toàn cục.
+
+### 5. Merge/refinement chưa loại hết overlap
+
+Có ba cặp span chồng lấn:
+
+* Record 9: `đầu đau` chồng lên `đau bụng dưới`;
+* Record 36, hai vị trí:
+  `prograf dose decreased from 5mg bid`
+  chồng lên
+  `bid to 1mg bid`.
+
+Trong khi `SOLUTION.md` nói merge/refinement có trách nhiệm xử lý overlap và containment, artifact thực tế cho thấy quy tắc đó chưa đủ chặt.
+
+---
+
+# 3. Các lỗi định tính nổi bật
+
+## A. False positive và span quá rộng
+
+Một số cụm bị gán `TRIỆU_CHỨNG` nhưng rõ ràng không phải một trong năm loại của đề:
+
+| Record | Dự đoán                                       |
+| -----: | --------------------------------------------- |
+|      1 | “Mất việc làm”                                |
+|      1 | “cà phê có caffeine”                          |
+|      1 | “cà phê không caffeine”                       |
+|      3 | “Hôm qua”                                     |
+|      3 | “Tỉnh dậy thấy cháu gái hét lên”              |
+|      3 | “Cảm thấy khỏe khi thức dậy”                  |
+|     70 | “Tiền sử”                                     |
+|     87 | “suy nghĩ tích cực”                           |
+|     87 | “tương lai”                                   |
+|     87 | “uộc sống không dừng lại”                     |
+|     95 | “Khám cơ quan khác chưa phát hiện bất thường” |
+
+Một số span chứa cả nhãn mô tả, thời gian hoặc toàn câu:
+
+* “Tần suất: xảy ra vài lần mỗi ngày (căng cứng vai trái)”;
+* “Thời gian: kéo dài 5 phút (căng cứng vai trái)”;
+* “Mức độ nghiêm trọng: cơn đau vẫn tiếp diễn mặc dù đã dùng tylenol”;
+* “Thời gian: Tình trạng ngày càng nặng trong 5 ngày”.
+
+Đây là nguyên nhân trực tiếp gây insertion trong WER. Hệ thống đang bắt **mệnh đề mô tả entity**, thay vì span entity tối thiểu theo annotation policy.
+
+## B. Sai ranh giới giữa symptom và diagnosis
+
+Các bệnh lý rõ ràng nhiều lần bị gán triệu chứng:
+
+* “viêm phổi bệnh viện”;
+* “gãy cổ xương đùi di lệch”;
+* “thuyên tắc phổi”;
+* “viêm mô tế bào”;
+* “sỏi mật”;
+* “tăng bilirubin máu”;
+* “rung nhĩ”;
+* “bàn chân vẹo bẩm sinh”.
+
+Ngược lại, một số triệu chứng hoặc phát hiện lại bị gán chẩn đoán:
+
+* “đau ngực” trong record 75;
+* “táo bón trở nên tồi tệ hơn gần đây”;
+* “khối u lân cận”;
+* “áp lực nạp tăng”;
+* “góc tăng lên”.
+
+Điều này cho thấy cue theo section đang có trọng số quá lớn. Một cụm nằm trong phần “Assessment”, “History” hay “Diagnosis” dường như dễ bị nâng thành `CHẨN_ĐOÁN`, kể cả khi bản chất từ vựng không phù hợp.
+
+## C. Sai tên xét nghiệm và kết quả xét nghiệm
+
+Ví dụ ở record 100:
+
+* `canxi toàn phần` được gán `KẾT_QUẢ_XÉT_NGHIỆM`;
+* `12.0` cũng là `KẾT_QUẢ_XÉT_NGHIỆM`.
+
+Cách phân tách hợp lý hơn thường là:
+
+* `canxi toàn phần` → `TÊN_XÉT_NGHIỆM`;
+* `12.0` → `KẾT_QUẢ_XÉT_NGHIỆM`.
+
+Các kết quả xét nghiệm/hình ảnh quá dài cũng xuất hiện:
+
+* một span 175 ký tự chứa toàn bộ kết luận siêu âm tim;
+* một span 153 ký tự chứa toàn bộ kết quả CT;
+* một span 107 ký tự chứa cả mô tả xạ hình.
+
+Gold có thể cho phép kết luận định tính dài, nhưng span toàn báo cáo như vậy làm WER rất nhạy và thường không khớp chính xác annotation boundary.
+
+## D. Assertion engine chưa kiểm soát experiencer và scope
+
+Toàn bộ output chỉ có 14 lần `isFamily`, nhưng nhiều trường hợp trong số đó rất đáng ngờ:
+
+* “tiền sử sử dụng rượu bia” → `isFamily`, `isHistorical`;
+* “Tiền sử” → `isFamily`, `isHistorical`;
+* “là giãn phế quản, phản ứng tốt với azithromycin” → `isFamily`;
+* “suy nghĩ tích cực” → `isFamily`;
+* “tương lai” → `isFamily`;
+* “cuộc sống không dừng lại” → `isFamily`.
+
+Điều này cho thấy experiencer có thể đang được suy ra bằng cue cục bộ hoặc từ người được nhắc gần đó, nhưng không kiểm tra quan hệ cú pháp giữa người thân và entity.
+
+Tương tự, `isHistorical` đang được gắn cả vào các cụm không phải entity; còn `isNegated` đôi khi lan sang toàn mệnh đề.
+
+J_assertion thấp không hoàn toàn do assertion engine: khi entity hoặc type đã sai, assertion cũng không thể được scorer ghép đúng. Vì vậy không nên sửa assertion tách biệt trước khi ổn định extraction.
+
+## E. Candidate tồn tại không đồng nghĩa candidate đúng
+
+Một vài ánh xạ cần được xem xét ngay:
+
+* Record 96:
+  “nhiễm trùng huyết … bệnh viêm tuỷ xương” → `K85.9`.
+* Record 64:
+  “bệnh túi thừa của cả ruột non và đại tràng…” → `L02.9`.
+* Record 100:
+  “tăng calci máu” → mã cha rộng `E83`.
+* Record 8:
+  cả cụm “kết quả chọc hút bất thường của nốt tuyến giáp thùy trái” được coi là chẩn đoán và ánh xạ `E04.1`.
+
+Đây là dấu hiệu của ít nhất một trong ba vấn đề:
+
+1. span đầu vào cho mapper quá dài và chứa nhiều ý;
+2. lexical/fuzzy score thắng dù không tương hợp khái niệm;
+3. ontology/cross-context reranking chưa đủ mạnh.
+
+Validator có thể xác nhận mã tồn tại trong KB, nhưng không thể xác nhận mã đó đúng với mention. Chính tài liệu thuật ngữ cũng phân biệt candidate coverage với candidate correctness. 
+
+---
+
+# 4. Vì sao kiến trúc hiện tại chưa tối ưu cho cuộc thi?
+
+## 4.1. Mục tiêu thiết kế và mục tiêu leaderboard đang lệch nhau
+
+`SOLUTION.md` đặt reliability trước recall và xem false positive là rủi ro chính. Đây là lựa chọn hợp lý cho sản phẩm thực tế.
+
+Nhưng artifact lại đồng thời có:
+
+* nhiều false positive;
+* nhiều span quá rộng;
+* nhiều wrong type;
+* nhiều diagnosis không có candidate;
+* inconsistency trong cùng record.
+
+Tức là hệ thống hiện **chưa đạt được precision mà nó chủ động đánh đổi recall để bảo vệ**.
+
+## 4.2. Rule/dictionary được dùng ở vị trí quá trung tâm
+
+Rule, alias và FTS5 rất tốt cho:
+
+* thuốc;
+* xét nghiệm có mẫu ổn định;
+* chẩn đoán phổ biến;
+* exact mention.
+
+Chúng kém hơn cho:
+
+* câu bệnh sử dài;
+* symptom boundary;
+* diagnosis versus symptom;
+* phát hiện mang tính kết luận;
+* câu có nhiều thực thể;
+* experiencer/temporality phức tạp.
+
+Việc chưa dùng một token classifier hoặc span classifier đã khiến quá nhiều quyết định semantic phải dựa vào section và keyword.
+
+## 4.3. Ontology chưa chứng minh được ROI
+
+Relation graph không được nộp. Scorer chỉ chấm text, assertions và candidates. Ontology chỉ có giá trị nếu nó:
+
+* đổi type;
+* sửa assertion;
+* đổi tập candidate;
+* loại candidate không nhất quán.
+
+Nếu reasoner chỉ thay đổi điểm hoặc thứ tự trong một danh sách top-1 không đổi, nó không mang lại điểm chính thức. Tài liệu dự án cũng đã thừa nhận vấn đề này. 
+
+Vì thế, không nên dành thêm nhiều thời gian cho graph engineering trước khi ablation chứng minh delta trên official score.
+
+## 4.4. Local 7B LLM chưa chắc là đường inference hiệu quả
+
+Qwen 7B qua `llama.cpp`, chunking, retry, cache và span repair là hợp lệ với quy định dưới 9B. Tuy nhiên chưa có:
+
+* latency p50/p95;
+* throughput;
+* VRAM/RAM;
+* cache-hit rate;
+* delta điểm baseline versus hybrid;
+* số false positive do LLM bổ sung.
+
+Không có các số này thì chưa thể gọi hybrid là hiệu quả. Với loại bài toán token/span extraction, một encoder vài trăm triệu tham số được fine-tune đúng dữ liệu thường dễ batch, nhanh và ổn định hơn LLM sinh JSON từng chunk.
+
+---
+
+# 5. Hướng giải tốt hơn
+
+Không cần bỏ toàn bộ hệ thống. Phần nên giữ và phần nên thay khá rõ:
+
+| Nên giữ                                 | Nên thay đổi mạnh                   |
+| --------------------------------------- | ----------------------------------- |
+| Loader và offset preservation           | Extraction/type core                |
+| Validator và deterministic ZIP          | Assertion inference                 |
+| KB loader/index                         | Candidate scoring và top-k policy   |
+| Exact alias cho thuốc/chẩn đoán rõ ràng | Merge/refinement/global consistency |
+| Medication structural parser            | Cách dùng LLM tại inference         |
+| Provenance/config                       | Evaluation và ablation              |
+
+## Ưu tiên 1: xây dữ liệu phát triển có chất lượng
+
+Đây là bottleneck thật sự.
+
+Nên xây một tập dev độc lập gồm:
+
+* note tổng hợp từ template;
+* biến thể có dấu/không dấu;
+* lỗi chính tả;
+* viết tắt;
+* danh sách thuốc;
+* câu phủ định và đối lập;
+* tiền sử bản thân/gia đình;
+* kết quả xét nghiệm có nhiều cách trình bày;
+* hard negative lấy trực tiếp từ lỗi hiện tại như “Hôm qua”, “Tiền sử”, “Mất việc làm”, tên thủ thuật và anatomy.
+
+LLM 7B nên được tận dụng trước hết làm **teacher offline**:
+
+* sinh biến thể câu;
+* gợi ý span;
+* tạo ca phủ định/gia đình;
+* tạo hard negative;
+* đề xuất candidate shortlist.
+
+Sau đó con người hoặc rule consistency kiểm duyệt. Cách này tận dụng LLM mà không phải trả latency và độ bất định trong mọi lần inference.
+
+## Ưu tiên 2: dùng mô hình span/token classification nhỏ làm lõi
+
+Một mô hình encoder tiếng Việt hoặc đa ngôn ngữ với BIO/BILOU tags cho năm loại sẽ phù hợp hơn việc để rule quyết định toàn bộ.
+
+Pipeline nên là:
+
+```text
+section/sentence segmentation
+        ↓
+rule + alias tạo span proposal
+        ↓
+token/span classifier xác nhận type và boundary
+        ↓
+constrained merge
+        ↓
+assertion classifier
+        ↓
+normalization
+```
+
+Rule/dictionary trở thành **candidate generator và feature**, không phải nguồn chân lý cuối.
+
+Các ràng buộc bắt buộc:
+
+* không cho section heading thành entity;
+* không cho temporal-only phrase thành symptom;
+* không cho procedure thành diagnosis;
+* không cho anatomy-only phrase thành diagnosis;
+* thuốc đã nhận diện mạnh không được đổi thành diagnosis chỉ vì nằm trong “tiền sử”;
+* same surface trong cùng record phải được kiểm tra consistency;
+* không cho span chồng lấn trừ whitelist cụ thể.
+
+## Ưu tiên 3: định nghĩa annotation/span policy chính xác
+
+Hiện hệ thống không có dấu hiệu đã học đúng boundary policy.
+
+Nên chốt rõ:
+
+* Symptom: giữ symptom và modifier nội tại; bỏ “Tần suất:”, “Thời gian:”, “Mức độ:”.
+* Diagnosis: lấy tên bệnh/kết luận; bỏ treatment, evidence và cả câu giải thích.
+* Test name: tên phép đo hoặc thủ thuật xét nghiệm.
+* Test result: giá trị + đơn vị hoặc kết luận định tính, không nuốt toàn bộ báo cáo nếu gold tách nhỏ.
+* Drug: giữ tên, strength, form, route, frequency như ví dụ BTC; bỏ động từ “được cho”, indication và câu chuyển đổi thuốc nếu không thuộc span chuẩn.
+
+## Ưu tiên 4: assertion theo entity-centered scope
+
+Thay vì áp cue lên section hoặc câu rộng, mỗi entity nên có một cửa sổ ngữ cảnh và ba classifier độc lập:
+
+```text
+P(isNegated | entity, sentence, section)
+P(isFamily | entity, subject/experiencer, sentence)
+P(isHistorical | entity, temporality, section)
+```
+
+Các rule vẫn hữu ích như hard constraint:
+
+* `isFamily` cần một family subject liên kết với entity;
+* contrast cue chặn negation scope;
+* section “family history” không tự động khiến mọi cụm trong đoạn thành family;
+* cue “tiền sử” không bao giờ tự nó là entity;
+* assertion chỉ chạy sau khi entity/type đã được xác nhận.
+
+## Ưu tiên 5: chuẩn hóa candidate theo context và Jaccard
+
+Candidate generation:
+
+```text
+exact alias
+→ normalized alias / char n-gram
+→ BM25
+→ dense retrieval
+→ context-aware cross-encoder
+→ ontology hard constraints
+→ calibrated candidate set
+```
+
+Điểm cần thay đổi:
+
+* Không dùng fixed top-1 cho mọi chẩn đoán.
+* Trả một mã khi margin top-1 đủ lớn.
+* Trả hai mã khi hai concept thực sự là các biến thể hợp lệ gần như tương đương.
+* Abstain khi score thấp thay vì gán fuzzy candidate xa.
+* Phạt candidate không tương hợp với type, section và từ khóa bệnh học.
+* Ưu tiên độ cụ thể của mã phù hợp với độ cụ thể của mention.
+* Remap bắt buộc sau mọi lần span/type thay đổi để tránh stale candidate.
+
+Ontology nên được dùng như **hard filter hoặc feature có khả năng đổi tập candidate**, không chỉ cộng một điểm nhỏ vào ranking.
+
+---
+
+# 6. Thứ tự thí nghiệm có ROI cao nhất
+
+| Thí nghiệm                                            | Mục tiêu                            |
+| ----------------------------------------------------- | ----------------------------------- |
+| A. Current baseline                                   | Mốc hiện tại                        |
+| B. Hard-negative filter + procedure/anatomy blacklist | Giảm false positive và WER nhanh    |
+| C. Global consistency + no-overlap constraints        | Sửa lỗi type/merge rõ ràng          |
+| D. Token/span classifier                              | Cải thiện boundary và type          |
+| E. Entity-centered assertion model                    | Tăng J_assertion                    |
+| F. Contextual candidate reranker + dynamic top-k      | Tăng J_candidates                   |
+| G. LLM fallback chỉ cho low-confidence cases          | Đo recall gain so với FP và latency |
+
+Mỗi bước phải được giữ lại chỉ khi:
+
+* official-formula score tăng trên cùng holdout;
+* không làm tăng lỗi schema/span;
+* có delta theo từng type;
+* có p50/p95 latency và memory;
+* có danh sách record được cải thiện/xấu đi.
+
+Không nên dùng leaderboard làm dev set liên tục. Cần một holdout nội bộ cố định và chỉ dùng submission để xác nhận xu hướng lớn.
+
+---
+
+# 7. Phán quyết cuối cùng
+
+| Khía cạnh                     | Đánh giá                               |
+| ----------------------------- | -------------------------------------- |
+| Tuân thủ cấu trúc nộp bài     | **Tốt**                                |
+| Tính tái lập và validation    | **Khá tốt**                            |
+| Thiết kế kiến trúc tổng thể   | **Hợp lý cho baseline**                |
+| Extraction và span boundary   | **Yếu**                                |
+| Phân loại type                | **Yếu, thiếu nhất quán**               |
+| Assertion                     | **Yếu và bị ảnh hưởng bởi entity sai** |
+| ICD/RxNorm normalization      | **Chưa đạt, đặc biệt phía ICD**        |
+| Đóng góp thực tế của ontology | **Chưa được chứng minh**               |
+| Hiệu quả của LLM hybrid       | **Chưa có số liệu để kết luận**        |
+| Mức độ tối ưu cho điểm thi    | **Chưa**                               |
+
+**Nên giữ lớp hạ tầng xác định, validator, KB index và packaging; nhưng phải thay lõi extraction/type bằng mô hình được huấn luyện, thêm global consistency, làm lại assertion theo entity-centered scope và tối ưu candidate theo đúng Jaccard.**
+
+Giới hạn còn lại của đánh giá này là chưa có `test/input/`, KB snapshot, mã nguồn/config thực tế và gold/hard-dev. Vì vậy tôi chưa thể xác minh `text == source[start:end]`, tính precision/recall thật theo record hoặc chỉ ra toàn bộ false negative. Bước tiếp theo cần thiết là bổ sung các đầu vào và repository thực thi để lập error ledger theo từng record, từng stage và ước lượng trực tiếp phần điểm mất của mỗi nhóm lỗi.

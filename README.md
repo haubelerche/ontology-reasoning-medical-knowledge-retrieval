@@ -180,6 +180,34 @@ Hybrid dùng Qwen2.5-7B-Instruct GGUF Q4_K_M, xử lý theo chunk, cache respons
 
 ## 8. Kiểm thử và kiểm soát chất lượng
 
+### Entity-first proposal verification
+
+Pipeline xác nhận proposal sau merge/refinement và trước assertion/mapping. Mặc định tầng này
+dùng hard-negative, bằng chứng KB, cặp xét nghiệm–giá trị, consistency cùng surface form và
+no-overlap constraints. Mọi thay đổi type đều xóa candidate cũ để mapper chạy lại.
+
+Tạo packet gán nhãn độc lập, không kèm prediction:
+
+```powershell
+python scripts/build_diagnostic_annotation_packet.py `
+  --input_dir test_data `
+  --output_dir data/dev/diagnostic_review `
+  --records 30
+```
+
+Annotator phải tuân theo [ANNOTATION_POLICY.md](ANNOTATION_POLICY.md). Sau khi adjudication có
+`review_status=adjudicated`, huấn luyện proposal verifier cục bộ:
+
+```powershell
+python scripts/train_proposal_verifier.py `
+  --gold data/dev/diagnostic_review/adjudicated.jsonl `
+  --proposal_dir outputs/proposals `
+  --output models/proposal_verifier.pkl
+```
+
+Đặt `entity_verification.model_path` tới artifact và chỉ bật `model_required: true` sau khi model
+vượt locked holdout. Runtime fail-closed nếu model bắt buộc bị thiếu.
+
 ### Chạy test
 
 ```powershell
@@ -217,8 +245,58 @@ python scripts/infer.py `
 python scripts/evaluate_hard_dev.py `
   --gold data/dev/hard_dev.jsonl `
   --output_dir outputs/hard_dev `
-  --enforce_gates
+  --json_report outputs/debug/hard_dev_score.json `
+  --error_ledger outputs/debug/hard_dev_errors.jsonl
 ```
+
+`--enforce_gates` chỉ chấp nhận gold đã được domain-review/adjudicate. Tạo packet review mù,
+tách diagnostic/holdout và so sánh ablation bằng:
+
+```powershell
+python scripts/prepare_gold_review.py `
+  --gold data/dev/hard_dev.jsonl `
+  --output_dir data/dev/review
+
+python scripts/compare_outputs.py `
+  --left outputs/baseline `
+  --right outputs/experiment `
+  --gold data/dev/review/adjudicated_holdout.jsonl
+```
+
+Xem [DEBUGGING.md](DEBUGGING.md) để đọc phân tích artifact 33 điểm, candidate/ontology
+ablation và release gates.
+
+### Full-gold entity matching v2
+
+Artifact 35.4134 được khóa tại `outputs/leaderboard_state/baseline_35_4134.json`. Corpus
+`teacher_review_v2` chỉ là weak supervision và hiện bị leakage gate từ chối. Quy trình thay thế:
+
+```powershell
+python scripts/build_diagnostic_annotation_packet.py `
+  --input_dir test_data `
+  --baseline_dir outputs/leaderboard_probes/probe_c_verifier `
+  --output_dir data/dev/full_gold_review_v3 `
+  --records 30 `
+  --locked_records 10 `
+  --seed 4207
+
+python scripts/audit_review_leakage.py `
+  --input data/dev/full_gold_review_v3/adjudication.jsonl
+```
+
+Sau khi hai reviewer hoàn tất và adjudicator đặt `review_status=adjudicated`, chạy
+`finalize_review_corpus.py`, rồi huấn luyện span selector từ union của các proposal directory:
+
+```powershell
+python scripts/train_span_selector.py `
+  --gold data/dev/reviewed_v3/reviewed_all.jsonl `
+  --proposal_dir outputs/leaderboard_probes/probe_c_verifier `
+  --proposal_dir outputs/phobert_proposals `
+  --output models/entity_matching_v2.pkl
+```
+
+Các nguồn `phobert_bio` và `llm_extractor` trong `configs/entity_matching_v2.yaml` là
+proposal-only. Config này chủ động fail-closed cho đến khi model selector và SHA-256 đã được điền.
 
 ### Đóng gói độc lập
 
@@ -239,6 +317,7 @@ Script đóng gói kiểm tra đủ/đúng tập file và cấu trúc `output/<r
 | `configs/baseline.yaml` | Ổn định nhất | Luật, từ điển, fuzzy matching, BM25 và ontology |
 | `configs/hybrid.yaml` | Đã tích hợp, cần benchmark thêm | Baseline cộng LLM cục bộ |
 | `configs/full.yaml` | Định hướng, chưa production | NER, dense retrieval, cross-encoder và assertion classifier |
+| `configs/entity_matching_v2.yaml` | Fail-closed, chờ full-gold | Proposal union, boundary variants và learned span selector |
 
 Config dùng cơ chế kế thừa qua khóa `defaults`. Tham số CLI `--input_dir` và `--output_dir` ghi đè đường dẫn I/O trong config.
 

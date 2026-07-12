@@ -2,6 +2,7 @@ from medical_kb_reasoning.extraction.sections import (
     ClinicalSectionParser,
     ROLE_CHRONIC_DIAGNOSIS,
     ROLE_CURRENT_SYMPTOM,
+    ROLE_DIAGNOSTIC_FINDING,
     ROLE_LABORATORY,
     ROLE_NARRATIVE,
     ROLE_PRIOR_MEDICATION,
@@ -32,3 +33,12 @@ def test_inline_heading_applies_role_to_inline_content() -> None:
     sections = ClinicalSectionParser().parse(text)
 
     assert sections.role_at(text.index("đau bụng")) == ROLE_CURRENT_SYMPTOM
+
+
+def test_multiple_inline_headings_reset_specialized_scope() -> None:
+    text = "Kết quả xét nghiệm: CRP 20 mg/L. Chẩn đoán: viêm phổi. Thuốc: amoxicillin."
+    sections = ClinicalSectionParser().parse(text)
+
+    assert sections.role_at(text.index("CRP")) == ROLE_LABORATORY
+    assert sections.role_at(text.index("viêm phổi")) == ROLE_DIAGNOSTIC_FINDING
+    assert sections.role_at(text.index("amoxicillin")) == ROLE_NARRATIVE

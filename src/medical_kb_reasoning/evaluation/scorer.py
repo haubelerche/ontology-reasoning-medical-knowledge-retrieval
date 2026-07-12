@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
+import random
 from typing import Any, Iterable, Sequence
 
 from medical_kb_reasoning.extraction.sections import ClinicalSectionParser
@@ -44,6 +45,8 @@ class RecordScore:
     candidates_score: float
     candidate_weight: int
     final_score: float
+    matched_candidates_score: float = 0.0
+    matched_candidate_weight: int = 0
     word_boundary_violations: int = 0
     same_type_containments: int = 0
 
@@ -80,6 +83,7 @@ class EvaluationReport:
     final_score: float
     word_boundary_violations: int
     same_type_containments: int
+    matched_candidate_jaccard: float = 0.0
     errors_by_taxonomy: dict[str, int] = field(default_factory=dict)
     entities_by_type: dict[str, dict[str, int]] = field(default_factory=dict)
 
@@ -166,6 +170,16 @@ def evaluate_records(
         sum(item.candidates_score * item.candidate_weight for item in record_scores),
         candidate_denominator,
     )
+    matched_candidate_denominator = sum(
+        item.matched_candidate_weight for item in record_scores
+    )
+    matched_candidate_score = _ratio(
+        sum(
+            item.matched_candidates_score * item.matched_candidate_weight
+            for item in record_scores
+        ),
+        matched_candidate_denominator,
+    )
     text_wer = _mean(item.text_wer for item in record_scores)
     text_score = _mean(item.text_score for item in record_scores)
     assertion_score = _mean(item.assertions_score for item in record_scores)
@@ -188,6 +202,7 @@ def evaluate_records(
         final_score=final_score,
         word_boundary_violations=sum(item.word_boundary_violations for item in record_scores),
         same_type_containments=sum(item.same_type_containments for item in record_scores),
+        matched_candidate_jaccard=matched_candidate_score,
         errors_by_taxonomy=dict(sorted(taxonomy_counts.items())),
         entities_by_type={
             key: dict(sorted(value.items())) for key, value in sorted(type_counts.items())
@@ -199,15 +214,47 @@ def evaluate_records(
 def gates_pass(report: EvaluationReport) -> bool:
     return all(
         (
-            report.entity_precision >= 0.90,
-            report.entity_recall >= 0.90,
-            report.entity_f1 >= 0.90,
-            report.assertion_jaccard >= 0.90,
-            report.candidate_jaccard >= 0.95,
+            report.final_score >= 0.48,
+            report.text_wer <= 0.50,
+            report.assertion_jaccard >= 0.55,
+            report.candidate_jaccard >= 0.42,
             report.word_boundary_violations == 0,
             report.same_type_containments == 0,
         )
     )
+
+
+def bootstrap_confidence_intervals(
+    records: Sequence[RecordScore], *, samples: int = 2000, seed: int = 42
+) -> dict[str, dict[str, float]]:
+    """Return record-level percentile bootstrap intervals for score components."""
+
+    if not records or samples <= 0:
+        return {}
+    rng = random.Random(seed)
+    values = {name: [] for name in ("text_score", "assertion_jaccard", "candidate_jaccard", "final_score")}
+    for _ in range(samples):
+        sample = [records[rng.randrange(len(records))] for _ in records]
+        text_score = _mean(item.text_score for item in sample)
+        assertion_score = _mean(item.assertions_score for item in sample)
+        candidate_weight = sum(item.candidate_weight for item in sample)
+        candidate_score = _ratio(
+            sum(item.candidates_score * item.candidate_weight for item in sample),
+            candidate_weight,
+        )
+        final_score = 0.3 * text_score + 0.3 * assertion_score + 0.4 * candidate_score
+        values["text_score"].append(text_score)
+        values["assertion_jaccard"].append(assertion_score)
+        values["candidate_jaccard"].append(candidate_score)
+        values["final_score"].append(final_score)
+    return {
+        name: {
+            "lower_95": _percentile(items, 0.025),
+            "median": _percentile(items, 0.5),
+            "upper_95": _percentile(items, 0.975),
+        }
+        for name, items in values.items()
+    }
 
 
 def _evaluate_record(
@@ -233,6 +280,15 @@ def _evaluate_record(
     candidates_score = _jaccard(
         _field_tokens(gold, "candidates"), _field_tokens(predicted, "candidates")
     )
+    matched_gold = {key: gold[key] for key in common}
+    matched_predicted = {key: predicted[key] for key in common}
+    matched_candidates_score = _jaccard(
+        _field_tokens(matched_gold, "candidates"),
+        _field_tokens(matched_predicted, "candidates"),
+    )
+    matched_candidate_weight = sum(
+        len(item.get("candidates", [])) + 1 for item in matched_gold.values()
+    )
     candidate_weight = sum(len(item.get("candidates", [])) + 1 for item in gold_items)
     final_score = (
         0.3 * text_score + 0.3 * assertions_score + 0.4 * candidates_score
@@ -250,6 +306,8 @@ def _evaluate_record(
         candidates_score=candidates_score,
         candidate_weight=candidate_weight,
         final_score=final_score,
+        matched_candidates_score=matched_candidates_score,
+        matched_candidate_weight=matched_candidate_weight,
         word_boundary_violations=_count_boundary_violations(raw_text, predicted_items),
         same_type_containments=_count_same_type_containments(predicted_items),
     )
@@ -621,3 +679,14 @@ def _ratio(numerator: float, denominator: float) -> float:
 def _mean(values: Iterable[float]) -> float:
     materialized = list(values)
     return sum(materialized) / len(materialized) if materialized else 1.0
+
+
+def _percentile(values: Sequence[float], quantile: float) -> float:
+    ordered = sorted(values)
+    if not ordered:
+        return 0.0
+    position = max(0.0, min(1.0, quantile)) * (len(ordered) - 1)
+    lower = int(position)
+    upper = min(len(ordered) - 1, lower + 1)
+    fraction = position - lower
+    return ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction

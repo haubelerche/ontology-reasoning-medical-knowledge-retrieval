@@ -3,6 +3,27 @@
   "aliases": [
     {
       "system": "ICD10",
+      "alias": "dai thao duong tip 1",
+      "code": "E10.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "dai thao duong tuyp 1",
+      "code": "E10.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "dai thao duong type 1",
+      "code": "E10.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
       "alias": "rung nhi kich phat",
       "code": "I48.0",
       "match": "phrase_boundary",
@@ -122,6 +143,20 @@
     },
     {
       "system": "ICD10",
+      "alias": "viem tuy xuong man tinh",
+      "code": "M86.6",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
+      "alias": "viem tuy xuong",
+      "code": "M86.9",
+      "match": "phrase_boundary",
+      "source": "curated_vi_clinical"
+    },
+    {
+      "system": "ICD10",
       "alias": "viem tuy",
       "code": "K85.9",
       "match": "phrase_boundary",
@@ -186,7 +221,7 @@
     {
       "system": "ICD10",
       "alias": "tang calci mau",
-      "code": "E83.52",
+      "code": "E83.5",
       "match": "phrase_boundary",
       "source": "curated_vi_clinical"
     },

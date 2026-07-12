@@ -1,0 +1,17 @@
+defaults:
+  - reviewed_entity
+
+runtime:
+  mode: "phobert_reviewed_entity_candidate_v1"
+
+normalization:
+  use_cross_encoder: true
+  candidate_policy: "safe_recompute"
+
+candidate_model:
+  path: "models/reviewed_final_v1/candidate"
+  sha256: "aaaa479d5da4a727304ee2186fb935070c61bd046ca7283af39735c9ba126c03"
+  required: true
+  threshold: 0.20
+  ambiguity_margin: 0.0
+  max_candidates: 2

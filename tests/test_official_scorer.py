@@ -59,6 +59,9 @@ def test_wrong_type_is_both_false_positive_and_false_negative() -> None:
     result = evaluate_records(_gold(gold), {"r1": [_prediction(wrong)]})
 
     assert result.report.final_score == 0.0
+    assert result.report.text_score == 0.0
+    assert result.report.assertion_jaccard == 0.0
+    assert result.report.candidate_jaccard == 0.0
     assert result.report.false_positives == 1
     assert result.report.false_negatives == 1
     assert result.report.errors_by_taxonomy == {"wrong_type": 1}
@@ -89,6 +92,7 @@ def test_extra_candidate_is_penalized_by_jaccard() -> None:
     result = evaluate_records(_gold(gold), {"r1": [_prediction(prediction)]})
 
     assert result.report.candidate_jaccard == 0.5
+    assert result.report.matched_candidate_jaccard == 0.5
     assert result.report.final_score == 0.8
     assert result.report.errors_by_taxonomy == {"candidate_extra": 1}
 

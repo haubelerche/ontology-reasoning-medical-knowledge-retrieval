@@ -14,6 +14,7 @@ from medical_kb_reasoning.constants import (
     ENTITY_DRUG,
 )
 from medical_kb_reasoning.schemas import Entity
+from medical_kb_reasoning.modeling import TransformerAssertionClassifier
 from medical_kb_reasoning.utils.text import find_sentence_span, normalize_for_match
 from medical_kb_reasoning.extraction.sections import (
     ClinicalSectionMap,
@@ -88,8 +89,13 @@ NEGATION_CUES.append("thay vì")
 
 class AssertionRuleEngine:
     def __init__(self, config: dict[str, Any] | None = None):
+        self.config = config or {}
         self.use_llm_fallback = bool(
-            (config or {}).get("assertion", {}).get("use_llm_fallback", False)
+            self.config.get("assertion", {}).get("use_llm_fallback", False)
+        )
+        self.classifier = TransformerAssertionClassifier(self.config)
+        self.classifier_accept_confidence = float(
+            self.config.get("assertion", {}).get("classifier_accept_confidence", 0.70)
         )
 
     def apply(
@@ -104,8 +110,17 @@ class AssertionRuleEngine:
             if entity.type not in ASSERTION_ALLOWED_TYPES:
                 entity.assertions = []
                 continue
-            detected = _detect_for_entity(entity, raw_text, sections)
             role = sections.role_at(entity.start)
+            learned = self.classifier.predict(entity, raw_text, role)
+            if learned is not None and learned[1] >= self.classifier_accept_confidence:
+                entity.assertions = _sort_assertions(learned[0])
+                entity.evidence["assertion_classifier"] = {
+                    "confidence": learned[1],
+                    "selected": list(entity.assertions),
+                    "probabilities": learned[2],
+                }
+                continue
+            detected = _detect_for_entity(entity, raw_text, sections)
             if self.use_llm_fallback and not detected and role == "narrative":
                 detected = _llm_assertions(entity)
             entity.assertions = _sort_assertions(detected)

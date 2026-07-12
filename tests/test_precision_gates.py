@@ -237,6 +237,38 @@ def test_safe_recompute_rejects_wrong_diabetes_family() -> None:
     assert [candidate.code for candidate in entity.candidates] == ["E10"]
 
 
+def test_repair_replaces_only_explicitly_incompatible_diabetes_family() -> None:
+    text = "dai thao duong tip 1"
+    kb = KnowledgeBase(
+        icd={
+            "E10.9": ICDConcept(code="E10.9", canonical_name="type 1 diabetes"),
+            "E11.9": ICDConcept(code="E11.9", canonical_name="type 2 diabetes"),
+        },
+        icd_alias_to_codes={text.lower(): {"E10.9", "E11.9"}},
+    )
+    mapper = BaselineMapper(kb, {"normalization": {"use_bm25": False, "icd_top_k": 3}})
+    baseline = CandidateCode(code="E11.9", score=0.99, source="leaderboard_baseline")
+    entity = _entity(text, ENTITY_DIAGNOSIS, [baseline])
+
+    mapper.map_entities([entity], candidate_policy="repair")
+
+    assert [candidate.code for candidate in entity.candidates] == ["E10.9"]
+
+
+def test_repair_preserves_semantically_compatible_icd_candidate() -> None:
+    text = "benh than man"
+    kb = KnowledgeBase(
+        icd={"N18.9": ICDConcept(code="N18.9", canonical_name="chronic kidney disease")}
+    )
+    baseline = CandidateCode(code="N18.9", score=0.99, source="leaderboard_baseline")
+    entity = _entity(text, ENTITY_DIAGNOSIS, [baseline])
+    mapper = BaselineMapper(kb, {"normalization": {"use_bm25": False}})
+
+    mapper.map_entities([entity], candidate_policy="repair")
+
+    assert [candidate.code for candidate in entity.candidates] == ["N18.9"]
+
+
 def test_safe_recompute_keeps_exact_same_family_ambiguity_set() -> None:
     text = "bệnh trào ngược dạ dày - thực quản"
     normalized = text.lower()

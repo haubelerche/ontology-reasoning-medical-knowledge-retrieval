@@ -30,8 +30,8 @@ from medical_kb_reasoning.extraction.sections import (
 )
 
 
-BOUNDARY_TRAILING_RE = re.compile(r"(?:\s|:|\*)+$")
-BOUNDARY_LEADING_RE = re.compile(r"^(?:\s|\*)+")
+BOUNDARY_TRAILING_RE = re.compile(r"(?:\s|[,:;.!?]|\*)+$")
+BOUNDARY_LEADING_RE = re.compile(r"^(?:\s|[,:;.!?]|\*)+")
 METADATA_SYMPTOM_PREFIXES = (
     "thoi diem khoi phat trieu chung",
     "thoi gian",

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from hashlib import sha256
+import pickle
+
 from medical_kb_reasoning.constants import (
     ENTITY_DIAGNOSIS,
     ENTITY_DRUG,
@@ -11,10 +14,23 @@ from medical_kb_reasoning.extraction import ClinicalSectionParser, EntityVerifie
 from medical_kb_reasoning.extraction.learned_verifier import (
     LearnedProposalVerifier,
     predict_char_ngram_nb,
+    should_abstain_from_change,
     train_char_ngram_nb,
 )
 from medical_kb_reasoning.normalization.kb import KnowledgeBase, RxNormConcept
 from medical_kb_reasoning.schemas import Entity
+
+
+def test_learned_verifier_abstains_on_complete_numeric_lab_value() -> None:
+    assert should_abstain_from_change(
+        ENTITY_LAB_RESULT, "7.5000 mg/dL", "__REJECT__"
+    )
+    assert not should_abstain_from_change(
+        ENTITY_DRUG, "treated with metoprolol 50mg daily", "__REJECT__"
+    )
+    assert should_abstain_from_change(
+        ENTITY_DIAGNOSIS, "suy thận mạn", "__REJECT__", ["exact_alias"]
+    )
 
 
 def _entity(text: str, raw_text: str, entity_type: str, occurrence: int = 0) -> Entity:
@@ -117,6 +133,43 @@ def test_required_learned_verifier_fails_closed_when_model_is_missing(tmp_path) 
         raise AssertionError("missing required model must fail closed")
 
 
+def test_required_learned_verifier_requires_hash(tmp_path) -> None:
+    model = tmp_path / "verifier.pkl"
+    model.write_bytes(pickle.dumps({"model_type": "char_ngram_nb"}))
+    try:
+        LearnedProposalVerifier(
+            {
+                "entity_verification": {
+                    "model_path": str(model),
+                    "model_required": True,
+                }
+            }
+        )
+    except ValueError as exc:
+        assert "model_sha256" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("required verifier must require an artifact hash")
+
+
+def test_learned_verifier_rejects_hash_mismatch(tmp_path) -> None:
+    model = tmp_path / "verifier.pkl"
+    model.write_bytes(pickle.dumps({"model_type": "char_ngram_nb"}))
+    wrong = sha256(b"different").hexdigest()
+    try:
+        LearnedProposalVerifier(
+            {
+                "entity_verification": {
+                    "model_path": str(model),
+                    "model_sha256": wrong,
+                }
+            }
+        )
+    except RuntimeError as exc:
+        assert "SHA-256 mismatch" in str(exc)
+    else:  # pragma: no cover
+        raise AssertionError("hash mismatch must fail closed")
+
+
 def test_character_ngram_verifier_learns_separable_hard_negative() -> None:
     model = train_char_ngram_nb(
         [
@@ -135,3 +188,25 @@ def test_character_ngram_verifier_learns_separable_hard_negative() -> None:
 
     assert positive == ENTITY_SYMPTOM
     assert negative == "__REJECT__"
+
+
+def test_proposal_only_source_is_rejected_when_selector_abstains() -> None:
+    raw_text = "đau ngực"
+    entity = _entity("đau ngực", raw_text, ENTITY_SYMPTOM)
+    entity.sources = ["phobert_bio"]
+    verifier = EntityVerifier(
+        KnowledgeBase(),
+        {
+            "entity_verification": {
+                "enabled": True,
+                "proposal_only_sources": ["phobert_bio"],
+            }
+        },
+    )
+
+    verified, audit = verifier.apply(
+        [entity], raw_text, ClinicalSectionParser().parse(raw_text)
+    )
+
+    assert verified == []
+    assert audit["proposal_only_rejected_low_confidence"] == 1

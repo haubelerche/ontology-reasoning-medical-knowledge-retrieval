@@ -29,5 +29,5 @@ assertion:
   use_classifier: false
 
 ontology:
-  enable_reasoner: true
+  enable_reasoner: false
   use_deterministic_rules: true

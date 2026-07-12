@@ -15,7 +15,6 @@ normalization:
   use_exact_alias: true
   use_fuzzy: true
   use_bm25: true
-  use_dense: true
   use_cross_encoder: true
 
 assertion:
@@ -23,6 +22,14 @@ assertion:
   use_classifier: true
 
 ontology:
-  enable_reasoner: true
+  enable_reasoner: false
   use_deterministic_rules: true
-  use_model_features: true
+
+entity_model:
+  required: true
+
+assertion_model:
+  required: true
+
+candidate_model:
+  required: true
