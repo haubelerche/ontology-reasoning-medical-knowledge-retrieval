@@ -266,37 +266,81 @@ python scripts/compare_outputs.py `
 Xem [DEBUGGING.md](DEBUGGING.md) để đọc phân tích artifact 33 điểm, candidate/ontology
 ablation và release gates.
 
-### Full-gold entity matching v2
+### Release 40+ fail-closed
 
-Artifact 35.4134 được khóa tại `outputs/leaderboard_state/baseline_35_4134.json`. Corpus
-`teacher_review_v2` chỉ là weak supervision và hiện bị leakage gate từ chối. Quy trình thay thế:
+Artifact 38.3696 và SHA-256 của `output.zip` được khóa tại
+`outputs/leaderboard_state/baseline_38_3696.json`. Packet duy nhất gồm 25 development và 15 locked
+holdout, loại toàn bộ 60 record của hai vòng AI review trước:
 
 ```powershell
 python scripts/build_diagnostic_annotation_packet.py `
   --input_dir test_data `
-  --baseline_dir outputs/leaderboard_probes/probe_c_verifier `
-  --output_dir data/dev/full_gold_review_v3 `
-  --records 30 `
-  --locked_records 10 `
-  --seed 4207
-
-python scripts/audit_review_leakage.py `
-  --input data/dev/full_gold_review_v3/adjudication.jsonl
+  --baseline_dir outputs/v5_dev20_triple_consensus_final `
+  --output_dir data/dev/release_40plus_review `
+  --records 40 --locked_records 15 --seed 4015 `
+  --exclude_manifest data/dev/full_gold_review_v3/manifest.json `
+  --exclude_manifest data/dev/full_gold_review_v5/manifest.json
 ```
 
-Sau khi hai reviewer hoàn tất và adjudicator đặt `review_status=adjudicated`, chạy
-`finalize_review_corpus.py`, rồi huấn luyện span selector từ union của các proposal directory:
+Hai reviewer phải điền danh tính thật, hoàn tất độc lập; adjudication phải giữ nguyên hai tập evidence.
+Sau adjudication, finalize và huấn luyện hai model trên development, chỉ calibration/evaluate trên locked
+holdout:
 
 ```powershell
+python scripts/finalize_review_corpus.py `
+  --review_packet data/dev/release_40plus_review/adjudication.jsonl `
+  --reviewer_a data/dev/release_40plus_review/reviewer_a.jsonl `
+  --reviewer_b data/dev/release_40plus_review/reviewer_b.jsonl `
+  --source_manifest data/dev/release_40plus_review/manifest.json `
+  --output_dir data/dev/release_40plus_gold
+
 python scripts/train_span_selector.py `
-  --gold data/dev/reviewed_v3/reviewed_all.jsonl `
-  --proposal_dir outputs/leaderboard_probes/probe_c_verifier `
-  --proposal_dir outputs/phobert_proposals `
-  --output models/entity_matching_v2.pkl
+  --gold data/dev/release_40plus_gold/reviewed_all.jsonl `
+  --proposal_dir outputs/v5_dev20_triple_consensus_final `
+  --proposal_dir outputs/ai_entity_proposals_v4 `
+  --proposal_dir outputs/phobert_nbest_proposals_release_850 `
+  --proposal_dir outputs/qwen_cached_proposals_v1 `
+  --output models/release_40plus/entity_selector
+
+python scripts/train_candidate_reranker.py `
+  --gold data/dev/release_40plus_gold/reviewed_all.jsonl `
+  --output models/release_40plus/candidate_reranker
+
+python scripts/materialize_release_40plus_config.py `
+  --gold_manifest data/dev/release_40plus_gold/manifest.json
 ```
 
-Các nguồn `phobert_bio` và `llm_extractor` trong `configs/entity_matching_v2.yaml` là
-proposal-only. Config này chủ động fail-closed cho đến khi model selector và SHA-256 đã được điền.
+`configs/release_40plus.yaml` chủ động fail-closed khi model/hash/calibration chưa hợp lệ. Chỉ lệnh sau
+được phép ghi đè `output.zip`; nó chạy holdout và full inference hai lần, áp gate, kiểm tra runtime,
+integrity và hash determinism trước packaging:
+
+```powershell
+python scripts/release_40plus.py `
+  --gold_dir data/dev/release_40plus_gold `
+  --baseline_holdout outputs/release_40plus_baseline_holdout
+```
+
+Với AI-adjudicated weak gold, provenance không được giả thành human review. Tái chia record bằng
+optimizer deterministic và finalize bằng explicit opt-in:
+
+```powershell
+python scripts/rebuild_review_split.py `
+  --input full_gold_ai_expert_review_bundle/adjudication_ai_expert.jsonl `
+  --source_manifest full_gold_ai_expert_review_bundle/manifest_ai_expert.json `
+  --output_dir data/dev/ai_expert_review_v4 `
+  --holdout_records 10 `
+  --seed 4207
+
+python scripts/finalize_review_corpus.py `
+  --review_packet data/dev/ai_expert_review_v4/adjudication_resplit.jsonl `
+  --source_manifest data/dev/ai_expert_review_v4/manifest_resplit.json `
+  --output_dir data/dev/reviewed_ai_v4 `
+  --allow_ai_adjudicated `
+  --invalid_candidate_policy drop
+```
+
+Policy `drop` chỉ loại candidate không tồn tại trong KB release và bắt buộc tạo
+`invalid_candidate_ledger.jsonl`; entity, type và span không bị sửa.
 
 ### Đóng gói độc lập
 

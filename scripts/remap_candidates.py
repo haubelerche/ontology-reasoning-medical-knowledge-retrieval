@@ -27,9 +27,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output_dir", required=True)
     parser.add_argument(
         "--candidate_policy",
-        choices=("preserve", "recompute", "repair"),
+        choices=("preserve", "recompute", "repair", "contradiction_repair"),
         default="preserve",
-        help="Preserve supplied candidates or recompute from an empty candidate set.",
+        help=(
+            "Preserve, recompute, broadly repair, or only replace non-empty ICD "
+            "candidates contradicted by explicit mention semantics."
+        ),
     )
     parser.add_argument(
         "--decision_report",
@@ -61,7 +64,7 @@ def main() -> int:
         mapper.map_entities(
             entities,
             candidate_policy=(
-                "repair" if args.candidate_policy == "repair" else None
+                None if args.candidate_policy == "recompute" else args.candidate_policy
             ),
         )
         relations = build_relation_graph(entities, record.text)

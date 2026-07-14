@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from medical_kb_reasoning.io.records import load_records
+from medical_kb_reasoning.extraction.sections import ClinicalSectionParser
 
 
 def parse_args() -> argparse.Namespace:
@@ -27,6 +28,12 @@ def parse_args() -> argparse.Namespace:
         "--baseline_dir",
         default=None,
         help="Optional outputs used only for density stratification; predictions are never copied.",
+    )
+    parser.add_argument(
+        "--exclude_manifest",
+        action="append",
+        default=[],
+        help="Manifest(s) whose record_ids must not be sampled again.",
     )
     return parser.parse_args()
 
@@ -103,6 +110,92 @@ def select_records_with_density(
     return sorted(selected, key=lambda item: item.record_id)
 
 
+def _baseline_density(records: list, baseline_dir: str | Path | None) -> dict[str, int]:
+    if baseline_dir is None:
+        return {record.record_id: 0 for record in records}
+    root = Path(baseline_dir)
+    result: dict[str, int] = {}
+    for record in records:
+        path = root / f"{record.record_id}.json"
+        if not path.is_file():
+            raise RuntimeError(f"Missing baseline output for stratification: {path}")
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(value, list):
+            raise RuntimeError(f"Baseline output must be a list: {path}")
+        result[record.record_id] = len(value)
+    return result
+
+
+def _rank_bins(values: dict[str, int], bins: int = 4) -> dict[str, int]:
+    ordered = sorted(values, key=lambda record_id: (values[record_id], record_id))
+    size = max(1, len(ordered))
+    return {
+        record_id: min(bins - 1, bins * index // size)
+        for index, record_id in enumerate(ordered)
+    }
+
+
+def stratification_features(records: list, baseline_dir: str | Path | None) -> dict[str, dict]:
+    """Return blinded document-level features; no entity prediction is copied."""
+
+    parser = ClinicalSectionParser()
+    lengths = {record.record_id: len(record.text) for record in records}
+    densities = _baseline_density(records, baseline_dir)
+    section_complexity = {
+        record.record_id: len(parser.parse(record.text).spans) for record in records
+    }
+    length_bins = _rank_bins(lengths)
+    density_bins = _rank_bins(densities)
+    section_bins = _rank_bins(section_complexity)
+    return {
+        record.record_id: {
+            "length": lengths[record.record_id],
+            "baseline_entity_density": densities[record.record_id],
+            "section_complexity": section_complexity[record.record_id],
+            "stratum": [
+                length_bins[record.record_id],
+                density_bins[record.record_id],
+                section_bins[record.record_id],
+            ],
+        }
+        for record in records
+    }
+
+
+def select_locked_ids(records: list, count: int, seed: int, features: dict[str, dict]) -> set[str]:
+    """Greedily balance every marginal stratum with deterministic hash tie-breaking."""
+
+    selected: set[str] = set()
+    total = len(records)
+    all_ids = [record.record_id for record in records]
+    totals: dict[tuple[int, int], int] = {}
+    for record_id in all_ids:
+        for axis, value in enumerate(features[record_id]["stratum"]):
+            totals[(axis, int(value))] = totals.get((axis, int(value)), 0) + 1
+
+    def cost(candidate: str, next_size: int) -> tuple[float, str]:
+        candidate_ids = selected | {candidate}
+        deviation = 0.0
+        for key, population_count in totals.items():
+            axis, value = key
+            observed = sum(
+                int(features[record_id]["stratum"][axis]) == value
+                for record_id in candidate_ids
+            )
+            target = population_count * next_size / total
+            deviation += abs(observed - target)
+        tie = hashlib.sha256(f"{seed}:locked:{candidate}".encode("utf-8")).hexdigest()
+        return deviation, tie
+
+    while len(selected) < count:
+        candidate = min(
+            (record_id for record_id in all_ids if record_id not in selected),
+            key=lambda record_id: cost(record_id, len(selected) + 1),
+        )
+        selected.add(candidate)
+    return selected
+
+
 def _review_row(record, reviewer: str, split: str) -> dict[str, Any]:
     return {
         "record_id": record.record_id,
@@ -128,36 +221,43 @@ def _write_jsonl(path: Path, rows: list[dict]) -> None:
 def main() -> int:
     args = parse_args()
     records = load_records(args.input_dir)
+    excluded_ids: set[str] = set()
+    for value in args.exclude_manifest:
+        manifest = json.loads(Path(value).read_text(encoding="utf-8"))
+        excluded_ids.update(str(item) for item in manifest.get("record_ids", []))
+        excluded_ids.update(str(item) for item in manifest.get("development_ids", []))
+        excluded_ids.update(str(item) for item in manifest.get("holdout_ids", []))
+    records = [row for row in records if row.record_id not in excluded_ids]
+    if len(records) < args.records:
+        raise RuntimeError(
+            f"Only {len(records)} records remain after exclusions; requested {args.records}"
+        )
     if not 0 < args.locked_records < args.records:
         raise ValueError("locked_records must be positive and smaller than records")
     selected = select_records_with_density(
         records, args.records, args.seed, args.baseline_dir
     )
-    locked_ids = {
-        row.record_id
-        for row in sorted(
-            selected,
-            key=lambda item: hashlib.sha256(
-                f"{args.seed}:locked:{item.record_id}".encode("utf-8")
-            ).hexdigest(),
-        )[: args.locked_records]
-    }
+    features = stratification_features(selected, args.baseline_dir)
+    locked_ids = select_locked_ids(selected, args.locked_records, args.seed, features)
 
     def split_for(record) -> str:
         return "locked_holdout" if record.record_id in locked_ids else "development"
 
     output = Path(args.output_dir)
     output.mkdir(parents=True, exist_ok=True)
+    reviewer_a_path = output / "reviewer_a.jsonl"
+    reviewer_b_path = output / "reviewer_b.jsonl"
+    adjudication_path = output / "adjudication.jsonl"
     _write_jsonl(
-        output / "reviewer_a.jsonl",
+        reviewer_a_path,
         [_review_row(row, "A", split_for(row)) for row in selected],
     )
     _write_jsonl(
-        output / "reviewer_b.jsonl",
+        reviewer_b_path,
         [_review_row(row, "B", split_for(row)) for row in selected],
     )
     _write_jsonl(
-        output / "adjudication.jsonl",
+        adjudication_path,
         [
             {
                 **_review_row(row, "adjudicator", split_for(row)),
@@ -169,7 +269,7 @@ def main() -> int:
         ],
     )
     manifest = {
-        "schema_version": "full_gold_annotation_packet_v2",
+        "schema_version": "full_gold_annotation_packet_v3",
         "input_dir": str(args.input_dir),
         "records": len(selected),
         "development_records": len(selected) - len(locked_ids),
@@ -182,6 +282,28 @@ def main() -> int:
         "required_annotation_provenance": "human_full_gold",
         "baseline_dir_used_for_stratification": str(args.baseline_dir or ""),
         "predictions_included": False,
+        "excluded_record_ids": sorted(excluded_ids),
+        "exclude_manifests": [str(value) for value in args.exclude_manifest],
+        "stratification_axes": ["document_length", "baseline_entity_density", "section_complexity"],
+        "stratification_features": features,
+        "source_tree_sha256": hashlib.sha256(
+            "\n".join(
+                f"{row.record_id}:{hashlib.sha256(row.text.encode('utf-8')).hexdigest()}"
+                for row in selected
+            ).encode("utf-8")
+        ).hexdigest(),
+        "split_sha256": hashlib.sha256(
+            json.dumps(
+                {
+                    "development_ids": [row.record_id for row in selected if row.record_id not in locked_ids],
+                    "holdout_ids": sorted(locked_ids),
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest(),
+        "reviewer_a_sha256": hashlib.sha256(reviewer_a_path.read_bytes()).hexdigest(),
+        "reviewer_b_sha256": hashlib.sha256(reviewer_b_path.read_bytes()).hexdigest(),
+        "adjudication_template_sha256": hashlib.sha256(adjudication_path.read_bytes()).hexdigest(),
     }
     (output / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

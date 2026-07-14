@@ -20,6 +20,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--input_dir", default="test_data")
     parser.add_argument("--config", default="configs/hybrid.yaml")
     parser.add_argument("--manifest", default="outputs/debug_33/scored_artifact_manifest.yaml")
+    parser.add_argument("--external_score", type=float, default=None)
     return parser.parse_args()
 
 
@@ -51,7 +52,11 @@ def main() -> int:
         resolved_config=load_config(args.config),
         input_dir=args.input_dir,
         output_dir=args.output_dir,
-        run_result={"artifact_verification": verification, "external_score": 33},
+        run_result={
+            "artifact_verification": verification,
+            "external_score": args.external_score,
+            "score_status": "pending_submission" if args.external_score is None else "scored",
+        },
         archive_path=args.archive,
     )
     write_run_manifest(args.manifest, manifest)

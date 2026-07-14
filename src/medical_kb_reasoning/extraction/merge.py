@@ -23,6 +23,7 @@ def merge_candidates(
     raw_text: str,
     *,
     overlap_iou_threshold: float = 0.50,
+    resolve_overlaps: bool = True,
 ) -> list[Entity]:
     exact_groups: dict[tuple[int, int, str, str], list[EntityCandidate]] = defaultdict(list)
     for candidate in candidates:
@@ -30,7 +31,8 @@ def merge_candidates(
         exact_groups[(candidate.start, candidate.end, candidate.type, candidate.text)].append(candidate)
 
     entities = [_merge_exact(group) for group in exact_groups.values()]
-    entities = _resolve_overlaps(entities, overlap_iou_threshold)
+    if resolve_overlaps:
+        entities = _resolve_overlaps(entities, overlap_iou_threshold)
     return sorted(entities, key=lambda item: (item.start, item.end, TYPE_SORT_ORDER.get(item.type, 999)))
 
 

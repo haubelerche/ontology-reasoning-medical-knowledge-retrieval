@@ -1,0 +1,50 @@
+[
+  {
+    "record_id": "40",
+    "position": [1653, 1655],
+    "type": "KẾT_QUẢ_XÉT_NGHIỆM",
+    "reason": "x1 is an occurrence marker, not a laboratory value"
+  },
+  {
+    "record_id": "59",
+    "position": [2037, 2046],
+    "type": "KẾT_QUẢ_XÉT_NGHIỆM",
+    "reason": "date placeholder is metadata, not a diagnostic result"
+  },
+  {
+    "record_id": "63",
+    "position": [1366, 1388],
+    "type": "TÊN_XÉT_NGHIỆM",
+    "reason": "microcytic anemia is not a test name"
+  },
+  {
+    "record_id": "7",
+    "position": [1916, 1936],
+    "type": "TÊN_XÉT_NGHIỆM",
+    "reason": "lumbar puncture is a procedure under the locked annotation policy"
+  },
+  {
+    "record_id": "76",
+    "position": [629, 644],
+    "type": "THUỐC",
+    "reason": "span includes an administration count outside the medication mention"
+  },
+  {
+    "record_id": "96",
+    "position": [541, 558],
+    "type": "THUỐC",
+    "reason": "concatenated multi-drug surface is not a valid single medication boundary"
+  },
+  {
+    "record_id": "30",
+    "position": [293, 307],
+    "type": "THUỐC",
+    "reason": "generic analgesic metadata is not a named medication mention"
+  },
+  {
+    "record_id": "54",
+    "position": [244, 260],
+    "type": "THUỐC",
+    "reason": "DC cardioversion is a procedure, not a medication"
+  }
+]

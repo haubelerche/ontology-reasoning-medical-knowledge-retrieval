@@ -5,6 +5,7 @@ import pytest
 from medical_kb_reasoning.review_contract import (
     audit_split_leakage,
     enforce_split_contract,
+    optimize_holdout_split,
 )
 
 
@@ -47,3 +48,36 @@ def test_disjoint_corpus_passes_contract() -> None:
     ]
 
     enforce_split_contract(audit_split_leakage(rows))
+
+
+def test_split_optimizer_is_deterministic_and_preserves_record_count() -> None:
+    rows = [
+        {
+            **_row(str(index), "development", f"source-{index}", f"mention-{index}"),
+            "entities": [
+                {"text": f"mention-{index}", "type": "TRIỆU_CHỨNG"}
+            ],
+        }
+        for index in range(6)
+    ]
+    first_ids, first_audit, first_meta = optimize_holdout_split(
+        rows,
+        holdout_count=2,
+        seed=7,
+        restarts=10,
+        maximum_entity_density_deviation=1.0,
+        maximum_type_distribution_deviation=1.0,
+    )
+    second_ids, second_audit, second_meta = optimize_holdout_split(
+        rows,
+        holdout_count=2,
+        seed=7,
+        restarts=10,
+        maximum_entity_density_deviation=1.0,
+        maximum_type_distribution_deviation=1.0,
+    )
+
+    assert first_ids == second_ids
+    assert len(first_ids) == 2
+    assert first_audit == second_audit
+    assert first_meta["objective"] == second_meta["objective"]

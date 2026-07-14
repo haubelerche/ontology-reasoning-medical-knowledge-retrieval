@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 from typing import Any, Iterable
 
-from medical_kb_reasoning.constants import ASSERTION_ORDER, ENTITY_TYPES
+from medical_kb_reasoning.constants import ASSERTION_ORDER, ENTITY_DRUG, ENTITY_TYPES
 from medical_kb_reasoning.schemas import CandidateCode, Entity, EntityCandidate
 from medical_kb_reasoning.utils.text import find_sentence_span
 
@@ -212,6 +212,98 @@ class TransformerEntityTagger:
     def extract(self, raw_text: str) -> list[EntityCandidate]:
         if not self.enabled or self.path is None:
             return []
+        torch, accumulated, id2label = self._token_probabilities(raw_text)
+        predictions: dict[tuple[int, int], OffsetLabel] = {}
+        for (start, end), averaged in accumulated.items():
+            confidence, label_id = averaged.max(dim=-1)
+            label = id2label[int(label_id)]
+            entity_type = label.partition("-")[2]
+            threshold = self.thresholds.get(entity_type, 0.5)
+            if label != "O" and float(confidence) < threshold:
+                label = "O"
+            predictions[(start, end)] = OffsetLabel(start, end, label, float(confidence))
+        return decode_bio(predictions.values(), raw_text)
+
+    def extract_nbest(
+        self,
+        raw_text: str,
+        *,
+        minimum_token_probability: float = 0.02,
+        labels_per_token: int = 4,
+        maximum_span_tokens: int = 12,
+        maximum_proposals: int = 2000,
+    ) -> list[EntityCandidate]:
+        """Enumerate bounded BIO alternatives for offline selector proposal generation."""
+
+        if not self.enabled or self.path is None:
+            return []
+        torch, accumulated, id2label = self._token_probabilities(raw_text)
+        label2id = {label: index for index, label in id2label.items()}
+        tokens = sorted(accumulated.items(), key=lambda item: item[0])
+        top_labels = {
+            span: {
+                id2label[int(index)]
+                for index in torch.topk(
+                    probabilities,
+                    k=min(max(1, labels_per_token), len(id2label)),
+                ).indices.tolist()
+            }
+            for span, probabilities in tokens
+        }
+        proposals: dict[tuple[int, int, str], EntityCandidate] = {}
+        for index, ((start, _), probabilities) in enumerate(tokens):
+            for entity_type in sorted(ENTITY_TYPES):
+                begin_label = f"B-{entity_type}"
+                begin_id = label2id.get(begin_label)
+                if begin_id is None or begin_label not in top_labels[(start, tokens[index][0][1])]:
+                    continue
+                begin_probability = float(probabilities[begin_id])
+                if begin_probability < minimum_token_probability:
+                    continue
+                confidences = [begin_probability]
+                for end_index in range(
+                    index,
+                    min(len(tokens), index + max(1, maximum_span_tokens)),
+                ):
+                    (token_start, token_end), token_probabilities = tokens[end_index]
+                    if end_index > index:
+                        previous_end = tokens[end_index - 1][0][1]
+                        if token_start > previous_end and raw_text[previous_end:token_start].strip():
+                            break
+                        inside_label = f"I-{entity_type}"
+                        inside_id = label2id.get(inside_label)
+                        if (
+                            inside_id is None
+                            or inside_label not in top_labels[(token_start, token_end)]
+                        ):
+                            break
+                        inside_probability = float(token_probabilities[inside_id])
+                        if inside_probability < minimum_token_probability:
+                            break
+                        confidences.append(inside_probability)
+                    confidence = sum(confidences) / len(confidences)
+                    key = (start, token_end, entity_type)
+                    current = proposals.get(key)
+                    if current is None or confidence > current.confidence:
+                        proposals[key] = EntityCandidate(
+                            text=raw_text[start:token_end],
+                            start=start,
+                            end=token_end,
+                            type=entity_type,
+                            confidence=confidence,
+                            source="phobert_nbest",
+                            evidence={
+                                "token_confidences": list(confidences),
+                                "offline_proposal_only": True,
+                            },
+                        )
+        ranked = sorted(
+            proposals.values(),
+            key=lambda item: (-item.confidence, item.start, item.end, item.type),
+        )[: max(1, maximum_proposals)]
+        return sorted(ranked, key=lambda item: (item.start, item.end, item.type))
+
+    def _token_probabilities(self, raw_text: str):
         torch, tokenizer, model, device = self._runtime()
         windows = encode_with_word_offsets(
             tokenizer, raw_text, max_length=self.max_length, stride=self.stride
@@ -235,17 +327,10 @@ class TransformerEntityTagger:
                     (start, end), (torch.zeros(probabilities.shape[-1]), 0)
                 )
                 accumulated[(start, end)] = (current + probabilities[row, column], count + 1)
-        predictions: dict[tuple[int, int], OffsetLabel] = {}
-        for (start, end), (total, count) in accumulated.items():
-            averaged = total / count
-            confidence, label_id = averaged.max(dim=-1)
-            label = id2label[int(label_id)]
-            entity_type = label.partition("-")[2]
-            threshold = self.thresholds.get(entity_type, 0.5)
-            if label != "O" and float(confidence) < threshold:
-                label = "O"
-            predictions[(start, end)] = OffsetLabel(start, end, label, float(confidence))
-        return decode_bio(predictions.values(), raw_text)
+        averaged = {
+            span: total / count for span, (total, count) in accumulated.items()
+        }
+        return torch, averaged, id2label
 
     def _runtime(self):
         if self._model is None:
@@ -343,15 +428,19 @@ class TransformerCandidateReranker:
         settings = config.get("candidate_model", {})
         self.enabled = bool(config.get("normalization", {}).get("use_cross_encoder", False))
         self.required = bool(settings.get("required", self.enabled))
+        if self.enabled and self.required and not settings.get("sha256"):
+            raise ValueError("candidate_model.sha256 is required in fail-closed mode")
         self.path = validate_model_artifact(
             settings.get("path"), settings.get("sha256"), required=self.required
         ) if self.enabled else None
         self.threshold = float(settings.get("threshold", 0.50))
+        self._threshold_configured = "threshold" in settings
         self.thresholds = {
             str(key): float(value) for key, value in settings.get("thresholds", {}).items()
         }
         self.max_candidates = int(settings.get("max_candidates", 2))
         self.ambiguity_margin = float(settings.get("ambiguity_margin", 0.08))
+        self._ambiguity_margin_configured = "ambiguity_margin" in settings
         self.ambiguity_margins = {
             str(key): float(value)
             for key, value in settings.get("ambiguity_margins", {}).items()
@@ -422,6 +511,9 @@ class TransformerCandidateReranker:
         if self.same_family_only and entity.type == "CHẨN_ĐOÁN" and selected:
             family = selected[0].code.split(".", 1)[0]
             selected = [item for item in selected if item.code.split(".", 1)[0] == family]
+        if self.same_family_only and entity.type == ENTITY_DRUG and selected:
+            family = _rx_candidate_family(selected[0])
+            selected = [item for item in selected if _rx_candidate_family(item) == family]
         return selected
 
     def _runtime(self):
@@ -433,6 +525,26 @@ class TransformerCandidateReranker:
                 raise RuntimeError("Candidate reranker requires the Python 3.12 full environment") from exc
             self._tokenizer = AutoTokenizer.from_pretrained(self.path, use_fast=True)
             self._model = AutoModelForSequenceClassification.from_pretrained(self.path)
+            if not self._threshold_configured and hasattr(
+                self._model.config, "candidate_threshold"
+            ):
+                self.threshold = float(self._model.config.candidate_threshold)
+            if not self.thresholds and hasattr(
+                self._model.config, "candidate_thresholds"
+            ):
+                self.thresholds = dict(self._model.config.candidate_thresholds)
+            if not self._ambiguity_margin_configured and hasattr(
+                self._model.config, "candidate_ambiguity_margin"
+            ):
+                self.ambiguity_margin = float(
+                    self._model.config.candidate_ambiguity_margin
+                )
+            if not self.ambiguity_margins and hasattr(
+                self._model.config, "candidate_ambiguity_margins"
+            ):
+                self.ambiguity_margins = dict(
+                    self._model.config.candidate_ambiguity_margins
+                )
             device = "cuda" if self.device == "auto" and torch.cuda.is_available() else self.device
             if device == "auto":
                 device = "cpu"
@@ -441,3 +553,10 @@ class TransformerCandidateReranker:
         import torch
 
         return torch, self._tokenizer, self._model, self._resolved_device
+
+
+def _rx_candidate_family(candidate: CandidateCode) -> str:
+    ingredient = str(candidate.metadata.get("ingredient", "")).strip().lower()
+    if ingredient:
+        return ingredient
+    return str(candidate.name).strip().lower().split(" ", 1)[0]

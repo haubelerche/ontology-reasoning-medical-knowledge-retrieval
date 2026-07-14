@@ -40,6 +40,9 @@ def test_perfect_prediction_scores_one() -> None:
     result = evaluate_records(_gold(entity), {"r1": [_prediction(entity)]})
 
     assert result.report.final_score == 1.0
+    assert result.report.exact_entity_f1 == 1.0
+    assert result.report.matched_assertion_jaccard == 1.0
+    assert result.report.conditional_candidate_jaccard == 1.0
     assert result.ledger == []
 
 
@@ -72,6 +75,9 @@ def test_span_mismatch_is_diagnostic_but_content_score_still_matches() -> None:
     result = evaluate_records(_gold(entity), {"r1": [_prediction(entity, start=3)]})
 
     assert result.report.final_score == 1.0
+    assert result.report.entity_f1 == 1.0
+    assert result.report.exact_entity_f1 == 0.0
+    assert result.report.boundary_only_mismatches == 1
     assert result.report.errors_by_taxonomy == {"span_mismatch": 1}
 
 
@@ -82,6 +88,7 @@ def test_assertion_mismatch_reduces_record_jaccard() -> None:
 
     assert result.report.text_score == 1.0
     assert result.report.assertion_jaccard == 0.0
+    assert result.report.matched_assertion_jaccard == 0.0
     assert result.report.candidate_jaccard == 1.0
     assert result.report.final_score == 0.7
 
@@ -128,3 +135,22 @@ def test_candidate_score_is_weighted_across_records() -> None:
     assert result.records[0].candidate_weight == 2
     assert result.records[1].candidate_weight == 1
     assert result.report.candidate_jaccard == 1 / 3
+
+
+def test_position_schema_gold_has_exact_span_match() -> None:
+    entity = {
+        "text": "ho",
+        "position": [0, 2],
+        "type": ENTITY_SYMPTOM,
+        "assertions": [],
+        "candidates": [],
+    }
+
+    result = evaluate_records(
+        [{"record_id": "r-position", "text": "ho", "entities": [entity]}],
+        {"r-position": [entity]},
+    )
+
+    assert result.report.exact_entity_precision == 1.0
+    assert result.report.exact_entity_recall == 1.0
+    assert result.report.exact_entity_f1 == 1.0

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from collections import Counter
+import random
 import re
 from typing import Any, Iterable, Sequence
 
@@ -63,7 +65,13 @@ def audit_split_leakage(
     train_splits: set[str] | None = None,
     holdout_splits: set[str] | None = None,
 ) -> SplitAudit:
-    train_names = train_splits or {"train", "development", "train_calibration"}
+    train_names = train_splits or {
+        "train",
+        "development",
+        "train_calibration",
+        "model_training",
+        "development_calibration",
+    }
     holdout_names = holdout_splits or {"holdout", "locked_holdout", "locked_validation"}
     train: list[dict[str, Any]] = []
     holdout: list[dict[str, Any]] = []
@@ -114,3 +122,156 @@ def enforce_split_contract(
             f"{audit.holdout_mention_overlap_rate:.3f} > {maximum_mention_overlap:.3f}"
         )
 
+
+def audit_for_holdout_ids(
+    rows: Sequence[dict[str, Any]], holdout_ids: set[str]
+) -> SplitAudit:
+    assigned = []
+    for row in rows:
+        copied = dict(row)
+        copied["split"] = (
+            "locked_holdout"
+            if str(row.get("record_id", "")) in holdout_ids
+            else "development"
+        )
+        assigned.append(copied)
+    return audit_split_leakage(assigned)
+
+
+def optimize_holdout_split(
+    rows: Sequence[dict[str, Any]],
+    *,
+    holdout_count: int,
+    seed: int,
+    restarts: int = 200,
+    maximum_entity_density_deviation: float = 0.20,
+    maximum_type_distribution_deviation: float = 0.10,
+) -> tuple[set[str], SplitAudit, dict[str, Any]]:
+    """Deterministically minimize mention leakage with type balance as a tie-breaker.
+
+    The optimizer changes only record membership; annotations and source groups are immutable.
+    Its objective and seed must be recorded because the split is selected after annotation.
+    """
+
+    ids = sorted(str(row.get("record_id", "")) for row in rows)
+    if len(ids) != len(set(ids)) or any(not value for value in ids):
+        raise RuntimeError("Split optimization requires unique non-empty record ids")
+    if not 0 < holdout_count < len(ids):
+        raise ValueError("holdout_count must be between zero and the corpus size")
+    by_id = {str(row["record_id"]): row for row in rows}
+    mentions_by_id = {
+        record_id: normalized_mentions(row) for record_id, row in by_id.items()
+    }
+    type_counts_by_id = {
+        record_id: Counter(
+            str(item.get("type", "")) for item in row.get("entities", [])
+        )
+        for record_id, row in by_id.items()
+    }
+    global_types = Counter(
+        str(item.get("type", ""))
+        for row in rows
+        for item in row.get("entities", [])
+    )
+    global_total = max(1, sum(global_types.values()))
+
+    def objective(
+        holdout: set[str],
+    ) -> tuple[float, float, float, float, tuple[str, ...]]:
+        development = set(ids) - holdout
+        holdout_mentions = set().union(*(mentions_by_id[value] for value in holdout))
+        development_mentions = set().union(
+            *(mentions_by_id[value] for value in development)
+        )
+        mention_overlap_rate = len(holdout_mentions & development_mentions) / max(
+            1, len(holdout_mentions)
+        )
+        holdout_types = sum(
+            (type_counts_by_id[record_id] for record_id in holdout), Counter()
+        )
+        holdout_total = max(1, sum(holdout_types.values()))
+        type_deviation = max(
+            (
+                abs(
+                    holdout_types.get(entity_type, 0) / holdout_total
+                    - count / global_total
+                )
+                for entity_type, count in global_types.items()
+            ),
+            default=0.0,
+        )
+        target_entities = global_total * holdout_count / len(rows)
+        density_deviation = abs(holdout_total - target_entities) / max(1.0, target_entities)
+        constraint_violation = max(
+            0.0, density_deviation - maximum_entity_density_deviation
+        ) + max(
+            0.0,
+            type_deviation - maximum_type_distribution_deviation,
+        )
+        return (
+            constraint_violation,
+            mention_overlap_rate,
+            density_deviation,
+            type_deviation,
+            tuple(sorted(holdout)),
+        )
+
+    rng = random.Random(seed)
+    original = {
+        str(row["record_id"])
+        for row in rows
+        if str(row.get("split", "")).lower()
+        in {"holdout", "locked_holdout", "locked_validation"}
+    }
+    starts: list[set[str]] = []
+    if len(original) == holdout_count:
+        starts.append(original)
+    while len(starts) < max(1, restarts):
+        starts.append(set(rng.sample(ids, holdout_count)))
+
+    best_ids: set[str] | None = None
+    best_objective: tuple[float, float, float, float, tuple[str, ...]] | None = None
+    evaluated = 0
+    for start in starts:
+        current = set(start)
+        current_objective = objective(current)
+        evaluated += 1
+        while True:
+            candidate_ids = current
+            candidate_objective = current_objective
+            development = [value for value in ids if value not in current]
+            for held in sorted(current):
+                for available in development:
+                    proposal = (current - {held}) | {available}
+                    proposal_objective = objective(proposal)
+                    evaluated += 1
+                    if proposal_objective < candidate_objective:
+                        candidate_ids = proposal
+                        candidate_objective = proposal_objective
+            if candidate_objective >= current_objective:
+                break
+            current = candidate_ids
+            current_objective = candidate_objective
+        if best_objective is None or current_objective < best_objective:
+            best_ids = current
+            best_objective = current_objective
+    assert best_ids is not None and best_objective is not None
+    audit = audit_for_holdout_ids(rows, best_ids)
+    metadata = {
+        "algorithm": "deterministic_seeded_multistart_pair_swap_v1",
+        "seed": seed,
+        "restarts": max(1, restarts),
+        "evaluated_splits": evaluated,
+        "objective": {
+            "constraint_violation": best_objective[0],
+            "mention_overlap_rate": best_objective[1],
+            "entity_density_deviation": best_objective[2],
+            "maximum_type_distribution_deviation": best_objective[3],
+        },
+        "constraints": {
+            "maximum_entity_density_deviation": maximum_entity_density_deviation,
+            "maximum_type_distribution_deviation": maximum_type_distribution_deviation,
+        },
+        "post_annotation_split_selection": True,
+    }
+    return best_ids, audit, metadata

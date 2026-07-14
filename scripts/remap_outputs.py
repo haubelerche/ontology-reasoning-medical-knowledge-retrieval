@@ -41,7 +41,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--candidate_policy",
-        choices=("default", "preserve", "repair", "safe_recompute"),
+        choices=(
+            "default",
+            "preserve",
+            "repair",
+            "contradiction_repair",
+            "safe_recompute",
+        ),
         default="safe_recompute",
     )
     parser.add_argument("--decision_ledger", default=None)

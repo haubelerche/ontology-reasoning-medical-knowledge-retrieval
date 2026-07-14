@@ -1,0 +1,82 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "release_40plus_fail_closed"
+  enable_llm_fallback: false
+  fail_fast: true
+
+entity_extraction:
+  use_ner: true
+  use_llm_fallback: false
+  pre_verification_overlap_resolution: false
+
+entity_model:
+  path: "models/ai_entity_v4"
+  sha256: "09f17fba2a339f05464063f42fddc25384c5cf28aa629e512aa2b57765cb6867"
+  required: true
+  thresholds:
+    "TRIỆU_CHỨNG": 0.15
+    "TÊN_XÉT_NGHIỆM": 0.15
+    "KẾT_QUẢ_XÉT_NGHIỆM": 0.15
+    "CHẨN_ĐOÁN": 0.15
+    "THUỐC": 0.15
+
+entity_verification:
+  enabled: true
+  global_consistency: true
+  resolve_overlaps: true
+  model_type: "transformer"
+  batch_size: 256
+  max_length: 256
+  model_path: "models/release_40plus/entity_selector"
+  model_sha256: "__UNMATERIALIZED__"
+  model_required: true
+  proposal_only_sources:
+    - "phobert_bio"
+    - "llm_extractor"
+    - "phobert_nbest"
+    - "qwen_cached"
+    - "locked_baseline_proposals"
+  thresholds: {}
+  boundary_variants:
+    enabled: true
+
+offline_proposals:
+  enabled: true
+  sources:
+    - name: "locked_baseline_proposals"
+      path: "outputs/v5_dev20_triple_consensus_final"
+      sha256: "__UNMATERIALIZED__"
+    - name: "phobert_nbest"
+      path: "outputs/phobert_nbest_proposals_release_850"
+      sha256: "__UNMATERIALIZED__"
+    - name: "qwen_cached"
+      path: "outputs/qwen_cached_proposals_v1"
+      sha256: "__UNMATERIALIZED__"
+
+normalization:
+  candidate_policy: "safe_recompute"
+  use_exact_alias: true
+  use_fuzzy: true
+  use_bm25: true
+  use_cross_encoder: true
+  icd_top_k: 20
+
+candidate_model:
+  path: "models/release_40plus/candidate_reranker"
+  sha256: "__UNMATERIALIZED__"
+  required: true
+  retrieval_pool: 20
+  thresholds: {}
+  ambiguity_margins: {}
+  max_candidates: 2
+  preserve_on_abstain: false
+  same_family_only: true
+
+assertion:
+  use_rules: true
+  use_classifier: false
+
+ontology:
+  enable_reasoner: false

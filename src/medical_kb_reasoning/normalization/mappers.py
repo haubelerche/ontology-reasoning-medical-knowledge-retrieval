@@ -228,7 +228,13 @@ class BaselineMapper:
         policy = candidate_policy or str(
             self.config.get("normalization", {}).get("candidate_policy", "default")
         )
-        if policy not in {"default", "preserve", "repair", "safe_recompute"}:
+        if policy not in {
+            "default",
+            "preserve",
+            "repair",
+            "contradiction_repair",
+            "safe_recompute",
+        }:
             raise ValueError(f"Unsupported candidate policy: {policy}")
         for entity in entities:
             supplied_baseline = list(entity.candidates)
@@ -244,6 +250,13 @@ class BaselineMapper:
                 continue
             if policy == "repair":
                 self._repair_entity_candidates(entity, supplied_baseline)
+                continue
+            if policy == "contradiction_repair":
+                self._repair_entity_candidates(
+                    entity,
+                    supplied_baseline,
+                    populate_empty=False,
+                )
                 continue
             if policy == "safe_recompute":
                 self._map_entity_safely(entity, supplied_baseline)
@@ -280,10 +293,21 @@ class BaselineMapper:
         self,
         entity: Entity,
         supplied_baseline: list[CandidateCode],
+        *,
+        populate_empty: bool = True,
     ) -> None:
         """Replace only candidates contradicted by explicit mention semantics."""
 
         if entity.type == ENTITY_DIAGNOSIS:
+            if not supplied_baseline and not populate_empty:
+                entity.candidates = []
+                self._record_decision(
+                    entity,
+                    supplied_baseline,
+                    [],
+                    "contradiction_repair_preserved_empty_icd",
+                )
+                return
             if supplied_baseline and all(
                 _icd_semantically_compatible(entity.text, candidate.code)
                 for candidate in supplied_baseline
@@ -310,6 +334,15 @@ class BaselineMapper:
                 entity.candidates = supplied_baseline
                 self._record_decision(
                     entity, supplied_baseline, supplied_baseline, "repair_preserved_rxnorm"
+                )
+                return
+            if not populate_empty:
+                entity.candidates = []
+                self._record_decision(
+                    entity,
+                    supplied_baseline,
+                    [],
+                    "contradiction_repair_preserved_empty_rxnorm",
                 )
                 return
             verified = self._map_rxnorm_verified(entity)

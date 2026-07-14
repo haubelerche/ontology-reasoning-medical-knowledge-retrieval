@@ -1,0 +1,24 @@
+defaults:
+  - baseline
+
+runtime:
+  mode: "ai_entity_proposals_v4_experimental"
+
+entity_extraction:
+  use_ner: true
+
+entity_model:
+  path: "models/ai_entity_v4"
+  sha256: "09f17fba2a339f05464063f42fddc25384c5cf28aa629e512aa2b57765cb6867"
+  required: true
+  thresholds:
+    "TRIỆU_CHỨNG": 0.15
+    "TÊN_XÉT_NGHIỆM": 0.15
+    "KẾT_QUẢ_XÉT_NGHIỆM": 0.15
+    "CHẨN_ĐOÁN": 0.15
+    "THUỐC": 0.15
+
+# This config is only for high-recall proposal export. It is not submission-safe.
+entity_verification:
+  enabled: false
+

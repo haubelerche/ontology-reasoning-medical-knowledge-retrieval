@@ -122,10 +122,14 @@ class EntityVerifier:
             ]
             entities = [*entities, *variants]
             audit["boundary_variants_generated"] += len(variants)
+        learned_predictions = self.learned.predict_many(
+            entities,
+            raw_text,
+            [sections.role_at(entity.start) for entity in entities],
+        )
         verified: list[Entity] = []
-        for entity in entities:
+        for entity, learned in zip(entities, learned_predictions, strict=True):
             entity.validate_span(raw_text)
-            learned = self.learned.predict(entity, raw_text, sections.role_at(entity.start))
             requires_learned_acceptance = bool(
                 "boundary_variant" in entity.sources
                 or (

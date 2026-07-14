@@ -24,9 +24,9 @@ from medical_kb_reasoning.provenance import write_submission_zip
 
 PROBE_DEFAULTS = {
     "assertion": ("assertion", "preserve"),
-    "candidate": ("candidate", "repair"),
+    "candidate": ("candidate", "contradiction_repair"),
     "verifier": ("verification", "preserve"),
-    "composition": ("verification,assertion,candidate", "repair"),
+    "composition": ("verification,assertion,candidate", "contradiction_repair"),
 }
 
 

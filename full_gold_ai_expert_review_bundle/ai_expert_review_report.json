@@ -1,0 +1,91 @@
+{
+  "schema_version": "ai_expert_review_report_v1",
+  "review_scope": {
+    "records": 30,
+    "development_records": 20,
+    "locked_holdout_records": 10,
+    "total_entities": 719
+  },
+  "entity_distribution": {
+    "CHẨN_ĐOÁN": 147,
+    "KẾT_QUẢ_XÉT_NGHIỆM": 103,
+    "THUỐC": 54,
+    "TRIỆU_CHỨNG": 295,
+    "TÊN_XÉT_NGHIỆM": 120
+  },
+  "assertion_distribution": {
+    "isHistorical": 114,
+    "isNegated": 64
+  },
+  "candidate_coverage": {
+    "diagnosis_entities": 147,
+    "diagnosis_with_candidate": 143,
+    "drug_entities": 54,
+    "drug_with_candidate": 38
+  },
+  "qa": {
+    "span_text_equality": true,
+    "no_entity_overlap": true,
+    "source_sha256_preserved": true,
+    "errors": []
+  },
+  "split_audit": {
+    "development_mentions": 357,
+    "holdout_mentions": 115,
+    "mention_overlap": 29,
+    "holdout_mention_overlap_rate": 0.25217391304347825,
+    "configured_maximum": 0.2,
+    "passes_gate": false,
+    "overlapping_mentions": [
+      "0.10",
+      "am tinh",
+      "ban do",
+      "benh tim mach do xo vua dong mach",
+      "binh thuong",
+      "buon non",
+      "chong mat",
+      "chup x-quang nguc",
+      "creatinine",
+      "dai thao duong",
+      "dau bung",
+      "dau nguc",
+      "dien tam do",
+      "glucose",
+      "ha huyet ap, khong dac hieu",
+      "kali",
+      "kho tho",
+      "lorazepam",
+      "nhay mau",
+      "non",
+      "on lanh",
+      "sot",
+      "tang huyet ap",
+      "tao bon",
+      "thap",
+      "tieu tien khong tu chu",
+      "tong phan tich nuoc tieu",
+      "troponin",
+      "ung thu vu di can"
+    ],
+    "source_overlap": []
+  },
+  "provenance": {
+    "human_reviewed": false,
+    "annotation_provenance": "ai_expert_adjudicated",
+    "note": "The annotation was produced by an AI performing expert-style medical review. It must not be represented as human_adjudicated or human_full_gold."
+  },
+  "pipeline_compatibility": {
+    "current_finalize_script_will_accept_provenance": false,
+    "current_finalize_script_will_pass_mention_overlap_gate": false,
+    "blocking_reasons": [
+      "The current provenance allowlist accepts only human_full_gold, human_adjudicated, or domain_reviewed.",
+      "Normalized mention overlap is 0.252174, above the configured 0.20 gate."
+    ]
+  },
+  "artifacts": {
+    "reviewer_a_ai_expert.jsonl": "384caf6271c0f80a0c4576ca2fab77344a096bea1938626e631661bc680ec3e0",
+    "reviewer_b_ai_expert.jsonl": "d2e2dedecfe0cf1ce29d7f89395d1861145628ca9362377abdef6ff586a6bc4a",
+    "adjudication_ai_expert.jsonl": "d6b8a96e4907bfd545b92214b9e9e10df6b4707365a52e3083e15e8f65567a94",
+    "manifest_ai_expert.json": "a18d995ebc0b243eab4414cc7510d262117e25b21aed84b9558dd32e5ba0c50b"
+  }
+}

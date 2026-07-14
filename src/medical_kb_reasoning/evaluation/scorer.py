@@ -47,6 +47,10 @@ class RecordScore:
     final_score: float
     matched_candidates_score: float = 0.0
     matched_candidate_weight: int = 0
+    matched_assertions_score: float = 0.0
+    matched_assertion_weight: int = 0
+    exact_true_positives: int = 0
+    boundary_only_mismatches: int = 0
     word_boundary_violations: int = 0
     same_type_containments: int = 0
 
@@ -76,6 +80,9 @@ class EvaluationReport:
     entity_precision: float
     entity_recall: float
     entity_f1: float
+    exact_entity_precision: float
+    exact_entity_recall: float
+    exact_entity_f1: float
     text_wer: float
     text_score: float
     assertion_jaccard: float
@@ -84,6 +91,12 @@ class EvaluationReport:
     word_boundary_violations: int
     same_type_containments: int
     matched_candidate_jaccard: float = 0.0
+    conditional_candidate_jaccard: float = 0.0
+    matched_assertion_jaccard: float = 0.0
+    boundary_only_mismatches: int = 0
+    type_only_mismatches: int = 0
+    entity_insertions: int = 0
+    entity_deletions: int = 0
     errors_by_taxonomy: dict[str, int] = field(default_factory=dict)
     entities_by_type: dict[str, dict[str, int]] = field(default_factory=dict)
 
@@ -180,6 +193,17 @@ def evaluate_records(
         ),
         matched_candidate_denominator,
     )
+    matched_assertion_denominator = sum(
+        item.matched_assertion_weight for item in record_scores
+    )
+    matched_assertion_score = _ratio(
+        sum(
+            item.matched_assertions_score * item.matched_assertion_weight
+            for item in record_scores
+        ),
+        matched_assertion_denominator,
+    )
+    exact_tp = sum(item.exact_true_positives for item in record_scores)
     text_wer = _mean(item.text_wer for item in record_scores)
     text_score = _mean(item.text_score for item in record_scores)
     assertion_score = _mean(item.assertions_score for item in record_scores)
@@ -195,6 +219,9 @@ def evaluate_records(
         entity_precision=_ratio(tp, tp + fp),
         entity_recall=_ratio(tp, tp + fn),
         entity_f1=_ratio(2 * tp, 2 * tp + fp + fn),
+        exact_entity_precision=_ratio(exact_tp, total_predicted),
+        exact_entity_recall=_ratio(exact_tp, total_gold),
+        exact_entity_f1=_ratio(2 * exact_tp, total_predicted + total_gold),
         text_wer=text_wer,
         text_score=text_score,
         assertion_jaccard=assertion_score,
@@ -203,6 +230,14 @@ def evaluate_records(
         word_boundary_violations=sum(item.word_boundary_violations for item in record_scores),
         same_type_containments=sum(item.same_type_containments for item in record_scores),
         matched_candidate_jaccard=matched_candidate_score,
+        conditional_candidate_jaccard=matched_candidate_score,
+        matched_assertion_jaccard=matched_assertion_score,
+        boundary_only_mismatches=sum(
+            item.boundary_only_mismatches for item in record_scores
+        ),
+        type_only_mismatches=taxonomy_counts.get("wrong_type", 0),
+        entity_insertions=fp,
+        entity_deletions=fn,
         errors_by_taxonomy=dict(sorted(taxonomy_counts.items())),
         entities_by_type={
             key: dict(sorted(value.items())) for key, value in sorted(type_counts.items())
@@ -286,6 +321,16 @@ def _evaluate_record(
         _field_tokens(matched_gold, "candidates"),
         _field_tokens(matched_predicted, "candidates"),
     )
+    matched_assertions_score = _jaccard(
+        _field_tokens(matched_gold, "assertions"),
+        _field_tokens(matched_predicted, "assertions"),
+    )
+    exact_common = {
+        key
+        for key in common
+        if _span(gold[key], gold=True) == _span(predicted[key], gold=False)
+    }
+    boundary_only_mismatches = len(common - exact_common)
     matched_candidate_weight = sum(
         len(item.get("candidates", [])) + 1 for item in matched_gold.values()
     )
@@ -308,6 +353,10 @@ def _evaluate_record(
         final_score=final_score,
         matched_candidates_score=matched_candidates_score,
         matched_candidate_weight=matched_candidate_weight,
+        matched_assertions_score=matched_assertions_score,
+        matched_assertion_weight=len(common),
+        exact_true_positives=len(exact_common),
+        boundary_only_mismatches=boundary_only_mismatches,
         word_boundary_violations=_count_boundary_violations(raw_text, predicted_items),
         same_type_containments=_count_same_type_containments(predicted_items),
     )
@@ -382,7 +431,10 @@ def _raw_occurrence(raw_text: str, mention: str, start: int) -> int | None:
 
 def _span(item: dict[str, Any], *, gold: bool) -> tuple[int, int]:
     if gold:
-        return int(item.get("start", -1)), int(item.get("end", -1))
+        if "start" in item or "end" in item:
+            return int(item.get("start", -1)), int(item.get("end", -1))
+        position = item.get("position", [-1, -1])
+        return int(position[0]), int(position[1])
     position = item.get("position", [-1, -1])
     return int(position[0]), int(position[1])
 

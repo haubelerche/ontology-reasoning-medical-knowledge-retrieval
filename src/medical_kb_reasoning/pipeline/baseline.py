@@ -16,6 +16,7 @@ from medical_kb_reasoning.extraction import (
     ClinicalSectionParser,
     EntityVerifier,
     LlamaCppExtractor,
+    OfflineProposalProvider,
     apply_entity_quality_pipeline,
     merge_candidates,
 )
@@ -112,6 +113,7 @@ class BaselinePipeline:
         self.kb = kb or load_knowledge_base(config)
         self.extractor = BaselineExtractor(self.kb, config)
         self.entity_tagger = TransformerEntityTagger(config)
+        self.offline_proposals = OfflineProposalProvider(config)
         self.llm_extractor = (
             LlamaCppExtractor(config) if bool(config_get(config, "llm.enabled", False)) else None
         )
@@ -147,6 +149,7 @@ class BaselinePipeline:
                 if sections.role_at(entity.start) in set(allowed_roles.get(entity.type, ()))
             ]
         candidates.extend(learned_candidates)
+        candidates.extend(self.offline_proposals.extract(record))
         if self.llm_extractor is not None:
             candidates.extend(self.llm_extractor.extract(record))
         entities = merge_candidates(
@@ -154,6 +157,13 @@ class BaselinePipeline:
             record.text,
             overlap_iou_threshold=float(
                 config_get(self.config, "entity_extraction.merge_overlap_iou", 0.5)
+            ),
+            resolve_overlaps=bool(
+                config_get(
+                    self.config,
+                    "entity_extraction.pre_verification_overlap_resolution",
+                    True,
+                )
             ),
         )
         entities, refinement_stats = apply_entity_quality_pipeline(

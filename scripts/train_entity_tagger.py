@@ -27,6 +27,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--review_weight", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--allow_unreviewed", action="store_true")
+    parser.add_argument("--allow_ai_adjudicated", action="store_true")
     return parser.parse_args()
 
 
@@ -70,7 +71,11 @@ def main() -> int:
     except ImportError as exc:
         raise RuntimeError("Run this CLI from the Python 3.12 full environment") from exc
 
-    rows = load_gold_rows(args.gold, allow_unreviewed=args.allow_unreviewed)
+    rows = load_gold_rows(
+        args.gold,
+        allow_unreviewed=args.allow_unreviewed,
+        allow_ai_adjudicated=args.allow_ai_adjudicated,
+    )
     tokenizer = AutoTokenizer.from_pretrained(args.base_model, use_fast=False)
     label2id = {label: index for index, label in enumerate(BIO_LABELS)}
     examples = []

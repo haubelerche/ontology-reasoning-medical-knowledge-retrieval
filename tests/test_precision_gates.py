@@ -269,6 +269,44 @@ def test_repair_preserves_semantically_compatible_icd_candidate() -> None:
     assert [candidate.code for candidate in entity.candidates] == ["N18.9"]
 
 
+def test_contradiction_repair_does_not_populate_empty_candidates() -> None:
+    diagnosis_text = "dai thao duong tip 1"
+    kb = KnowledgeBase(
+        icd={"E10.9": ICDConcept(code="E10.9", canonical_name="type 1 diabetes")},
+        icd_alias_to_codes={diagnosis_text: {"E10.9"}},
+        rxnorm={
+            "1202": RxNormConcept(rxcui="1202", name="atenolol", tty="IN")
+        },
+        rxnorm_alias_to_codes={"atenolol": {"1202"}},
+    )
+    mapper = BaselineMapper(kb, {"normalization": {"use_bm25": False}})
+    diagnosis = _entity(diagnosis_text, ENTITY_DIAGNOSIS)
+    drug = _entity("atenolol", ENTITY_DRUG)
+
+    mapper.map_entities([diagnosis, drug], candidate_policy="contradiction_repair")
+
+    assert diagnosis.candidates == []
+    assert drug.candidates == []
+
+
+def test_contradiction_repair_replaces_incompatible_nonempty_candidate() -> None:
+    text = "dai thao duong tip 1"
+    kb = KnowledgeBase(
+        icd={
+            "E10.9": ICDConcept(code="E10.9", canonical_name="type 1 diabetes"),
+            "E11.9": ICDConcept(code="E11.9", canonical_name="type 2 diabetes"),
+        },
+        icd_alias_to_codes={text: {"E10.9", "E11.9"}},
+    )
+    mapper = BaselineMapper(kb, {"normalization": {"use_bm25": False, "icd_top_k": 3}})
+    baseline = CandidateCode(code="E11.9", score=0.99, source="leaderboard_baseline")
+    entity = _entity(text, ENTITY_DIAGNOSIS, [baseline])
+
+    mapper.map_entities([entity], candidate_policy="contradiction_repair")
+
+    assert [candidate.code for candidate in entity.candidates] == ["E10.9"]
+
+
 def test_safe_recompute_keeps_exact_same_family_ambiguity_set() -> None:
     text = "bệnh trào ngược dạ dày - thực quản"
     normalized = text.lower()

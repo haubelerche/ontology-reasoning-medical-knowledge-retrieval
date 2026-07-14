@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -32,7 +33,12 @@ BIO_LABELS = ("O",) + tuple(
 )
 
 
-def load_gold_rows(path: str | Path, *, allow_unreviewed: bool = False) -> list[dict[str, Any]]:
+def load_gold_rows(
+    path: str | Path,
+    *,
+    allow_unreviewed: bool = False,
+    allow_ai_adjudicated: bool = False,
+) -> list[dict[str, Any]]:
     rows = [
         json.loads(line)
         for line in Path(path).read_text(encoding="utf-8").splitlines()
@@ -45,6 +51,17 @@ def load_gold_rows(path: str | Path, *, allow_unreviewed: bool = False) -> list[
     ]
     if pending and not allow_unreviewed:
         raise RuntimeError(f"Refusing {len(pending)} unreviewed gold records")
+    ai_rows = [
+        str(row.get("record_id", "unknown"))
+        for row in rows
+        if str(row.get("annotation_provenance", "")).lower()
+        == "ai_expert_adjudicated"
+    ]
+    if ai_rows and not allow_ai_adjudicated:
+        raise RuntimeError(
+            "AI-adjudicated gold requires explicit --allow_ai_adjudicated; "
+            f"records={len(ai_rows)}"
+        )
     return rows
 
 
@@ -122,6 +139,15 @@ def write_training_manifest(
     artifact_sha256: str,
 ) -> Path:
     target = Path(output_dir) / "training_manifest.json"
+    source_rows = [
+        json.loads(line)
+        for line in Path(source_path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    provenance = Counter(
+        str(row.get("annotation_provenance", "unspecified")) for row in source_rows
+    )
+    ai_adjudicated = bool(provenance.get("ai_expert_adjudicated"))
     payload = {
         "schema_version": "medical_model_manifest_v1",
         "task": task,
@@ -132,6 +158,11 @@ def write_training_manifest(
         "examples": examples,
         "metrics": metrics,
         "artifact_sha256": artifact_sha256,
+        "annotation_provenance": dict(sorted(provenance.items())),
+        "release_gate_eligible": not ai_adjudicated,
+        "risk_tier": (
+            "ai_adjudicated_weak_gold" if ai_adjudicated else "human_or_domain_gold"
+        ),
     }
     target.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",

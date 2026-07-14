@@ -3,6 +3,7 @@
 from medical_kb_reasoning.extraction.baseline import BaselineExtractor
 from medical_kb_reasoning.extraction.llm import LlamaCppExtractor
 from medical_kb_reasoning.extraction.merge import merge_candidates
+from medical_kb_reasoning.extraction.offline_proposals import OfflineProposalProvider
 from medical_kb_reasoning.extraction.quality import apply_entity_quality_pipeline
 from medical_kb_reasoning.extraction.refine import (
     cleanup_entity_boundaries,
@@ -22,6 +23,7 @@ __all__ = [
     "ClinicalSectionMap",
     "ClinicalSectionParser",
     "LlamaCppExtractor",
+    "OfflineProposalProvider",
     "EntityVerifier",
     "SectionSpan",
     "cleanup_entity_boundaries",
