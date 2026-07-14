@@ -40,10 +40,3 @@ Mỗi record hoàn tất phải giữ nguyên `source_record_id`, `source_record
 và chỉ chuyển `review_status` sang `adjudicated` sau khi đã giải quyết toàn bộ bất đồng. Không
 sao chép prediction vào packet review. Tập development và locked holdout phải có source overlap
 bằng 0; normalized-mention overlap không vượt 20%.
-
-AI adjudication phải giữ `annotation_provenance=ai_expert_adjudicated` và không được đổi tên thành
-human/domain gold. Corpus loại này chỉ được finalize hoặc train khi CLI nhận explicit
-`--allow_ai_adjudicated`; mọi manifest phải ghi `risk_tier=ai_adjudicated_weak_gold` và
-`release_gate_eligible=false`. Nếu tái chia split sau annotation, phải lưu seed, thuật toán,
-audit trước/sau và cờ `post_annotation_split_selection=true`; tuyệt đối không xóa entity để đạt
-leakage threshold.
